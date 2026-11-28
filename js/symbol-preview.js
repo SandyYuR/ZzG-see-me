@@ -1,4 +1,4 @@
-/* f5a-see-me — 网页键盘布局编辑器
+/* ZzG-see-me — 网页键盘布局编辑器
  * symbol-preview.js — 当前输入法的符号面板预览
  *
  * 存在理由：符号 / emoji / 颜文字 三类 catalog 在 App 里**不是弹层**，

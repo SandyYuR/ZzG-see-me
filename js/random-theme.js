@@ -1,7 +1,7 @@
 /*
  * 随机主题:app 侧 ThemeRandomizer.kt + ThemeAestheticScore.kt 的 JS 等价移植。
  *
- * 为什么要有这个文件:f5a-see-me 的主题模型与 app 的 Theme.Custom 是同名 21 token,
+ * 为什么要有这个文件:网页编辑器的主题模型与 app 的 Theme.Custom 是同名 21 token,
  * 随机主题算法本身就是「网站色板」上加一层到 21 token 的映射。算法确定性强,可以逐行照搬。
  *
  * 与原实现的唯一区别是随机源:JS 侧不重造 Kotlin 的 PRNG,而是消费一串 nextDouble()。

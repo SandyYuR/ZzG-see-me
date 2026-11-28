@@ -1,11 +1,12 @@
 /* 当前输入法 SymbolPanelUi/KeyView 的符号预览对照：固定列宽、主题样式、
- * 两种分组栏结构，以及真实渲染路径的选中和滚动恢复。FXR_ASSETS 指向 CI
- * 或本机读取的输入法 bundled 资产，用相邻生产源码验证固定几何常量。 */
+ * 两种分组栏结构，以及真实渲染路径的选中和滚动恢复。用输入法 bundled 资产
+ * 相邻的生产源码验证固定几何常量。 */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadScript } = require('./dom-app-harness.cjs');
+const { appAssets } = require('./app-source.cjs');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
@@ -102,9 +103,8 @@ test('SPEC 对齐当前 SymbolPanelUi 的固定规格，主题圆角与间距另
   Object.keys(expected).forEach((k) => {
     assert.equal(PV.SPEC[k], expected[k], `SPEC.${k} 应为 ${expected[k]}`);
   });
-  const assets = process.env.FXR_ASSETS || path.resolve(ROOT, '../fx-rime-only/app/src/main/assets/bundled');
-  const sourcePath = path.resolve(assets, '../../java/org/fcitx/fcitx5/android/input/picker/SymbolPanelUi.kt');
-  if (process.env.FXR_ASSETS || fs.existsSync(sourcePath)) {
+  const sourcePath = path.resolve(appAssets, '../../java/org/fcitx/fcitx5/android/input/picker/SymbolPanelUi.kt');
+  if (process.env.FXR_ROOT || process.env.FXR_ASSETS || fs.existsSync(sourcePath)) {
     const src = fs.readFileSync(sourcePath, 'utf8');
     for (const [constant, field] of [['SIDEBAR_WIDTH_DP', 'panelLeftColDp'], ['SIDEBAR_ITEM_HEIGHT_DP', 'groupItemHeightDp'],
       ['GRID_ITEM_HEIGHT_DP', 'cellHeightDp'], ['BOTTOM_BAR_HEIGHT_DP', 'bottomBarHeightDp'],

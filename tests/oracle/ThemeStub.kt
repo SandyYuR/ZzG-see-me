@@ -1,6 +1,6 @@
 /*
  * 自动生成,请勿手改:由 tests/oracle/make-theme-stub.cjs 从
- * fx-rime-only/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt 抽出。
+ * app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt 抽出。
  * 只保留 Theme.Custom 的参数表,供 Oracle 编译 ThemeRandomizer.kt 使用。
  */
 package org.fcitx.fcitx5.android.data.theme

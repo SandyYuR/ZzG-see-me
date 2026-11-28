@@ -1,5 +1,5 @@
 /*
- * f5a-see-me JSON 宽松校验/修复（借鉴 foxy-see-me 的 inspectJsonText 实现）。
+ * ZzG-see-me JSON 宽松校验/修复（借鉴 foxy-see-me 的 inspectJsonText 实现）。
  * 单遍扫描：检测并修复 UTF-8 BOM、尾逗号、// 与 块注释、单引号字符串、
  * 未加引号的键名、全角标点/引号。无依赖，挂到 window.F5aJsonLint。
  */

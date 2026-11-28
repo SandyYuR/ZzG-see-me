@@ -1,5 +1,5 @@
 /*
- * f5a-see-me — 网页键盘布局编辑器
+ * ZzG-see-me — 网页键盘布局编辑器
  * toolbar-preview.js — 键盘顶部工具栏预览（对照 foxy-editor 的 js/toolbar-preview.js）
  *
  * 存在理由
@@ -12,7 +12,7 @@
  *   D:/GitHub/foxy/foxy-editor/js/toolbar-preview.js（547 行）提供两样东西：
  *   ① 「预览里也要画出工具栏」这个能力本身；② 主题图标的两种渲染策略（图标自带
  *   实色就原样画，纯单色则跟随主题文字色染色）。几何与配色换成真实 App 依据：
- *   fx-rime-only 的 KeyboardPreviewUi.kt:649-711（左 menu 钮、中 ButtonsBarUi、
+ *   输入法的 KeyboardPreviewUi.kt:649-711（左 menu 钮、中 ButtonsBarUi、
  *   右 hide 钮）、ToolbarMetrics.kt（BASE_HEIGHT_DP=40、BASE_ICON_DP=20、
  *   BUTTON_FOOTPRINT_DP=44 不随百分比变）、ToolButton.kt（未激活
  *   altKeyTextColor、激活 accentKeyBackgroundColor、按下 keyPressHighlightColor）、

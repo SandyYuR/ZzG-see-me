@@ -18,8 +18,8 @@ jobs:
           path: editor
       - uses: actions/checkout@v7
         with:
-          repository: SandyYuR/fcitx5-android
-          ref: fx-rime-only
+          repository: SandyYuR/Zhongzhou-Goose
+          ref: Zhongzhou-Goose
           path: app-source
       - uses: actions/setup-node@v4
         with:
@@ -29,7 +29,7 @@ jobs:
           python-version: '3.12.12'
       - name: Test data and editor behavior
         env:
-          FXR_ASSETS: ${{ github.workspace }}/app-source/app/src/main/assets/bundled
+          FXR_ROOT: ${{ github.workspace }}/app-source
         run: node --test tests/*.test.cjs
       - name: Install the browser test runtime
         run: |

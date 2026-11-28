@@ -74,7 +74,7 @@
   const DEFAULT_SUBMODE = "default";
   const LAYER_SUBMODE_PREFIX = "__layer__:";
   const META_KEY = "__meta__";
-  // 分体布局变体条目（app fx-rime-only 分支）：写在子布局 map 内的 "__variant__:split" 键，
+  // 分体布局变体条目：写在子布局 map 内的 "__variant__:split" 键，
   // 值为行数组或 {__meta__, default}；回退链 Split → [Split, Docked]
   const VARIANT_SUBMODE_PREFIX = "__variant__:";
   const SPLIT_VARIANT_KEY = "split";
@@ -171,7 +171,7 @@
   }
 
   // NumPadKey 符号选项（label 为按键显示，sym 为保存到 JSON 的规范 Fcitx 键名），
-  // 与 fcitx5-android 编辑器（KeyboardEditorUiBuilder.NUMPAD_OPTIONS）一致。
+  // 与中州鹅应用内编辑器（KeyboardEditorUiBuilder.NUMPAD_OPTIONS）一致。
   const numpadSymOptions = [
     { label: "0", sym: "KP_0" }, { label: "1", sym: "KP_1" }, { label: "2", sym: "KP_2" },
     { label: "3", sym: "KP_3" }, { label: "4", sym: "KP_4" }, { label: "5", sym: "KP_5" },
@@ -379,7 +379,7 @@
     builtinThemePresets.find((preset) => preset.name === defaultThemePresetName)?.colors || builtinThemePresets[0].colors
   );
 
-  // ---- 输入法 app 内置资源(fx-rime-only/app/src/main/assets/bundled/)----
+  // ---- 输入法内置资源(app/src/main/assets/bundled/)----
   // 由 tests/gen-presets.cjs 从 app assets 生成,内嵌在 js/builtin-presets.js 与
   // js/symbol-data.js,data/ 下留同源 JSON。两份逐字段一致,由
   // `node tests/gen-presets.cjs --verify` 守住。
@@ -416,7 +416,7 @@
   };
   // 切层模式与 app 的 KeyAction.LayerSwitchMode 一致：to=固定切换、osl=单次层、back=返回上一层
   const macroLayerModeLabels = { to: "切换到层", osl: "单次层", back: "返回上一层" };
-  // 与 fx-rime-only 分支 ButtonAction.allActions 一致：无 settings_plugin，
+  // 与输入法的 ButtonAction.allActions 一致：无 settings_plugin，
   // 新增 switch_input_method（系统输入法选择器）与 rime_schema_menu（Rime 方案菜单）
   const macroAppActions = [
     "theme", "theme_toggle", "icon_theme", "virtual_keyboard", "more",
@@ -502,7 +502,7 @@
     "Market", "Go", "Off", "Shop"
   ];
 
-  // Fcitx key name -> output symbol hints, mirroring the fcitx5-android app's
+  // Fcitx key name -> output symbol hints, mirroring the input method's
   // MacroEditorActivity SYMBOL_KEY_MAP (lookup is case-insensitive).
   const fcitxKeySymbolMap = {
     exclam: "!", at: "@", numbersign: "#", dollar: "$", percent: "%",
@@ -654,12 +654,12 @@
     selectedBase: "default",
     selectedSubmode: DEFAULT_SUBMODE,
     // 分体布局编辑态：勾选「分体键盘布局」后，行编辑/预览/保存都作用于当前条目的
-    // __variant__:split（app fx-rime-only 的 LayoutVariant.Split）
+    // __variant__:split（输入法的 LayoutVariant.Split）
     editingSplit: false,
      previewSplit: false,
      previewComposing: false,
   previewShift: false,
-    // 键盘顶部工具栏预览（对照 app fx-rime-only 的 KawaiiBar）。默认显示；
+    // 键盘顶部工具栏预览（对照输入法的 KawaiiBar）。默认显示；
     // 状态区是 toolbar_toggle 升起的独立窗口，默认关闭。
     previewKbToolbar: true,
     previewKbToolbarStatus: false,
@@ -4294,7 +4294,7 @@
   //   其余键按 splitScale 缩放，溢出时先压弹性键再压固定键，桥接键过宽时反哺两侧
   // - 无桥接：取最接近中线的边界切开，两侧等比缩到 (1-gap)/2，中间留空缝
   //   （app 端此处对弹性键有最低占比保护，预览按简单等比近似）
-  // ── 分体行宽计算（对齐 fx-rime-only 分支 BaseKeyboard.buildSplitRow + SplitRowWidths）──
+  // ── 分体行宽计算（对齐输入法的 BaseKeyboard.buildSplitRow + SplitRowWidths）──
   // - 行中间有空格桥接键且弹性键 ≤1：中缝并入桥接空格键（bridgeWidth 含溢出压缩与反哺）
   // - 否则取断点：splitAfter 手动标记（最后一个）优先，否则用「只看承载键」的宽度向量
   //   选累计宽度最接近中线的边界（空格键相邻边界享 0.06 容差）
@@ -12722,7 +12722,7 @@
     } catch (_) {}
   }
 
-  // ── 键盘顶部工具栏预览(对照 app fx-rime-only 的 KawaiiBar / StatusAreaWindow)──
+  // ── 键盘顶部工具栏预览(对照输入法的 KawaiiBar / StatusAreaWindow)──
   // 配色取自 ToolButton.kt：图标/文字 altKeyTextColor、激活 accentKeyBackgroundColor、
   // 文字按钮激活底 = 强调色 0x3f alpha（约 25%）；状态区取自 StatusAreaEntryUi.kt。
   function resolveToolbarPreviewColors() {

@@ -168,7 +168,7 @@ private const val RANDOMIZER = "app/src/main/java/org/fcitx/fcitx5/android/data/
 private const val SCORER = "app/src/main/java/org/fcitx/fcitx5/android/data/theme/ThemeAestheticScore.kt"
 
 fun main(args: Array<String>) {
-    val srcRoot = args.getOrNull(0) ?: "../fx-rime-only"
+    val srcRoot = args.getOrNull(0) ?: System.getenv("FXR_ROOT") ?: "../Zhongzhou-Goose"
 
     // 单候选:随机调用次数固定,用来钉 generateCandidate 的取数顺序与公式。
     val singles = jsonArray(listOf("zero", "seed713", "seed1")) { label ->

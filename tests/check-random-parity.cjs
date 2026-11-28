@@ -5,14 +5,14 @@
  * (漏掉的分支在固定种子上可能恰好没被走到)。这里把两侧的常量、随机取数顺序、
  * 21 字段映射逐条对齐,写进 refactor-notes/random-theme-parity.json。
  *
- * 参照物是 fx-rime-only 里的原文;找不到源码时按「未运行」退出,不写假报告。
+ * 参照物是输入法源码里的原文;找不到源码时按「未运行」退出,不写假报告。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
-const APP_ROOT = process.env.FXR_ROOT || path.join(ROOT, '..', 'fx-rime-only');
+const { appRoot: APP_ROOT } = require('./app-source.cjs');
 const THEME_DIR = path.join(APP_ROOT, 'app/src/main/java/org/fcitx/fcitx5/android/data/theme');
 const RANDOMIZER = path.join(THEME_DIR, 'ThemeRandomizer.kt');
 const SCORER = path.join(THEME_DIR, 'ThemeAestheticScore.kt');

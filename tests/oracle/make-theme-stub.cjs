@@ -14,7 +14,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const SRC = path.resolve(__dirname, "../../../fx-rime-only/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt");
+const { appRoot } = require("../app-source.cjs");
+const SRC = path.join(appRoot, "app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt");
 const OUT = path.resolve(__dirname, "ThemeStub.kt");
 
 /** 取出 `data class <name>(` 之后到与之匹配的 `)` 之间的参数文本。 */
@@ -65,7 +66,7 @@ function fieldNames(paramText) {
 
 const stub = `/*
  * 自动生成,请勿手改:由 tests/oracle/make-theme-stub.cjs 从
- * fx-rime-only/app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt 抽出。
+ * app/src/main/java/org/fcitx/fcitx5/android/data/theme/Theme.kt 抽出。
  * 只保留 Theme.Custom 的参数表,供 Oracle 编译 ThemeRandomizer.kt 使用。
  */
 package org.fcitx.fcitx5.android.data.theme

@@ -13,7 +13,7 @@ const { execFileSync } = require('node:child_process');
 const { loadApp } = require('./dom-app-harness.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const ASSETS = process.env.FXR_ASSETS || path.join(ROOT, '..', 'fx-rime-only', 'app', 'src', 'main', 'assets', 'bundled');
+const { appAssets: ASSETS } = require('./app-source.cjs');
 
 const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 

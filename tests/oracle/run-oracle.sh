@@ -10,7 +10,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-APP_SRC="${1:-$REPO/../fx-rime-only}"
+APP_SRC="${1:-${FXR_ROOT:-$REPO/../Zhongzhou-Goose}}"
+if [[ $# -eq 0 && -z "${FXR_ROOT:-}" && ! -d "$APP_SRC" && -d "$REPO/../fx-rime-only" ]]; then
+  APP_SRC="$REPO/../fx-rime-only"
+fi
 
 # 注意不能用 /tmp:那是 cygwin 挂载点,不是真实盘符路径,转不成 Windows 路径给 java 用。
 BUILD="/c/Users/yurun/AppData/Local/Temp/f5a-kotlin-oracle"
@@ -35,7 +38,7 @@ jar_of() { # jar_of <artifact 目录> <文件名 glob> -> 版本最高的那个 
 }
 
 # stub 随 Theme.kt 一起重生成:字段名从原文件机械抽出,不是手写。
-node "$HERE/make-theme-stub.cjs" >/dev/null
+FXR_ROOT="$APP_SRC_WIN" node "$HERE/make-theme-stub.cjs" >/dev/null
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD"

@@ -1,8 +1,8 @@
-/* f5a-see-me — 符号 / Emoji / 颜文字面板编辑标签页
+/* ZzG-see-me — 符号 / Emoji / 颜文字面板编辑标签页
  *
  * 移植自 D:/GitHub/foxy/foxy-editor/js/symbol-editor.js(小狐狸 see me 的同一页),
  * 数据源改为**本项目输入法 app 的内置符号目录**:
- *   fx-rime-only/app/src/main/assets/bundled/symbols/{symbols,emoji,kaomoji}.json
+ *   app/src/main/assets/bundled/symbols/{symbols,emoji,kaomoji}.json
  * 由 tests/gen-presets.cjs 生成为 data/{symbols,emoji,kaomoji}.json 与
  * js/symbol-data.js(root.F5A_SYMBOL_DATA)。格式契约与 App 端一致,必须照抄的点:
  *   · 顶层只有两个键,**没有 type 字段**:{ "multiLine": false, "groups": [

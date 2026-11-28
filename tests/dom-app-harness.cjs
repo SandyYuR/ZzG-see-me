@@ -1,6 +1,6 @@
 /* 运行时核对用的最小 DOM 与 app.js 装载器。
  *
- * 背景：f5a-see-me 是纯静态页面（index.html + js/*.js，无构建、无 jsdom），
+ * 背景：ZzG-see-me 是纯静态页面（index.html + js/*.js，无构建、无 jsdom），
  * 回归套件 tests/regressions.test.cjs 只覆盖纯函数。要拿到「功能项真的还在」
  * 的运行时证据，需要把 app.js 跑起来——为此实现一个够用的最小 DOM：
  * 元素树 + innerHTML 栈式解析 + querySelector 按 class / data-* 匹配。

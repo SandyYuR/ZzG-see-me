@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 从 fx-rime-only 的 app 内置资源生成 f5a-see-me 的预置数据。
+ * 从中州鹅输入法的内置资源生成网页编辑器的预置数据。
  *
  * 产出(全部可重跑,内容确定性):
  *   data/theme-presets.json        12 个内置主题(21 色 token,十进制 int32 ARGB)
@@ -22,10 +22,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const HERE = __dirname;                       // f5a-see-me/tests
-const REPO = path.resolve(HERE, "..");        // f5a-see-me
-const DEFAULT_ASSETS = path.resolve(REPO, "..", "fx-rime-only", "app", "src", "main", "assets", "bundled");
-const ASSETS = process.env.FXR_ASSETS || DEFAULT_ASSETS;
+const REPO = path.resolve(__dirname, "..");
+const { appAssets: ASSETS } = require("./app-source.cjs");
 
 const VERIFY = process.argv.includes("--verify");
 

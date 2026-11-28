@@ -3980,7 +3980,7 @@ html.site-light .sym-entry.selected {
 }
 
 /* ── 键盘顶部工具栏预览(f5a-toolbar-preview.js)─────────────────────────────
-   对应 app fx-rime-only 的 KawaiiBar(键盘上方一行)与状态区面板。
+   对应中州鹅的 KawaiiBar(键盘上方一行)与状态区面板。
    几何/配色由 js/toolbar-preview.js 内联写死,这里只负责形状与排版兜底。 */
 .kb-tb-host {
   width: min(100%, var(--preview-keyboard-max-width, 576px));

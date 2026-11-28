@@ -15,8 +15,6 @@ const path = require('node:path');
 const { loadApp, loadScript } = require('./dom-app-harness.cjs');
 
 const ROOT = path.join(__dirname, '..');
-const ASSETS = process.env.FXR_ASSETS
-  || path.join(ROOT, '..', 'fx-rime-only', 'app', 'src', 'main', 'assets', 'bundled');
 const read = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
 /* vm 沙箱里的数组与本地数组不同 realm,deepEqual 会假失败,统一按 JSON 比 */
 const json = (v) => JSON.stringify(v);
