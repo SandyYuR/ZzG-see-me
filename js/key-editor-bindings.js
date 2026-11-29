@@ -28,6 +28,7 @@
       saveLabelsDialog,
       saveMacroDialog,
       openMacroEventEditor,
+      editGroupedSwipeLabel, refreshMacroSwipeGroups,
       addMacroEventStep,
       resetMacroStepDragState,
       saveMacroEventEditor,
@@ -104,6 +105,11 @@
     el("layout-key-macro-edit-swipe-down").addEventListener("click", () => openMacroEventEditor("swipeDown"));
     el("layout-key-macro-edit-swipe").addEventListener("click", () => openMacroEventEditor("swipe"));
     el("layout-key-macro-edit-long-press").addEventListener("click", () => openMacroEventEditor("longPress"));
+    el("layout-key-group-origin").addEventListener("change", refreshMacroSwipeGroups);
+    for (const [side, event] of [["up", "swipeUp"], ["down", "swipeDown"]]) {
+      el(`layout-key-group-${side}-label`).addEventListener("input", change => editGroupedSwipeLabel(side, change.target.value));
+      el(`layout-key-group-${side}-edit`).addEventListener("click", () => openMacroEventEditor(event, true));
+    }
     el("layout-key-macro-clear-tap").addEventListener("click", () => {
       if (keyDialogState.draft) delete keyDialogState.draft.tap;
       openMacroDialog();

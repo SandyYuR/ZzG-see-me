@@ -777,6 +777,7 @@
   const keyDialogState = { rowIndex: -1, keyIndex: -1, draft: null, auxBarMode: false, auxBarKeyIndex: -1 };
   const gradientDialogState = { anchors: [] };
   let rowSettingsSession = null;
+  let swipeMenuSession = null;
   const crcTable = buildCrc32Table();
 
   function el(id) {
@@ -2532,8 +2533,7 @@
     });
     const popupJsonCard = el("popup-json-card");
     if (popupJsonCard) {
-      popupJsonCard.open = true;
-      if (!state.popupJsonEditor) {
+      if (popupJsonCard.open && !state.popupJsonEditor) {
         initPopupJsonEditor().then(() => syncPopupJsonHeight());
       } else {
         syncPopupJsonHeight();
@@ -2695,7 +2695,7 @@
   function syncPreviewPanelTitle(targetId) {
     const summary = document.querySelector(".keyboard-preview-panel > summary");
     if (summary) {
-      summary.textContent = targetId === "tab-symbols" ? "符号面板预览" : "布局预览";
+      summary.textContent = targetId === "tab-symbols" ? "符号面板预览" : "键盘预览";
     }
   }
 
@@ -3208,8 +3208,7 @@
     }
     const themeJsonCard = el("theme-json-card");
     if (themeJsonCard) {
-      themeJsonCard.open = true;
-      if (!state.themeJsonEditor) {
+      if (themeJsonCard.open && !state.themeJsonEditor) {
         initThemeJsonEditor().then(() => syncThemeJsonHeight());
       } else {
         syncThemeJsonHeight();
@@ -3705,10 +3704,7 @@
         if (!key || typeof key !== "object" || Array.isArray(key)) {
           throw new Error(`布局 ${name} 第 ${ri + 1} 行第 ${ki + 1} 个按键不是对象`);
         }
-        // 旧单槽划动先按 4eae6539 规则迁移，再按类型清理未知字段；
-        // 无方向线索的旧 swipe 保留原位（运行时按符号划动方向决定），不强制钉死。
-        migrateDirectionalSwipeFieldsForKey(key);
-        normalizeKeyFieldsForType(key);
+        if (keyTypes.includes(key.type)) normalizeKeyFieldsForType(key);
         if (key.rowHeightPercent != null) normalizeRowHeightKey(key);
       });
     });
@@ -3719,6 +3715,67 @@
   // 主题「标点位置」与「符号划动方向」绝不参与判定。
   function legacySwipeTargetsUp(hasUpMacro, hasDownMacro, hasUpLabel, hasDownLabel) {
     return (hasUpMacro || hasUpLabel) && !(hasDownMacro || hasDownLabel);
+  }
+
+  const swipeBindingTypes = new Set(["MacroKey", "CapsKey", "LayoutSwitchKey", "SymbolKey", "ReturnKey", "BackspaceKey", "StickyModifierKey"]);
+  const hasSwipeMacro = value => Array.isArray(value?.macro) && value.macro.length > 0;
+  const hasSwipeText = value => typeof value === "string" && value.trim() !== "";
+  const swipePairs = type => [["swipeUp", "swipeDown", "swipe", hasSwipeMacro],
+    ["swipeUpLabel", "swipeDownLabel", type === "MacroKey" ? "altLabel" : "swipeLabel", hasSwipeText]];
+
+  function equalLayoutValue(first, second) {
+    if (first === second) return true;
+    if (!first || !second || typeof first !== "object" || typeof second !== "object" || Array.isArray(first) !== Array.isArray(second)) return false;
+    const keys = Object.keys(first);
+    return keys.length === Object.keys(second).length && keys.every(name => Object.hasOwn(second, name) && equalLayoutValue(first[name], second[name]));
+  }
+
+  function swipeOrigin(key, fallback) {
+    const clues = ["swipeUp", "swipeDown", "swipeUpLabel", "swipeDownLabel"].map(name => Object.hasOwn(key, name));
+    return clues.some(Boolean) ? legacySwipeTargetsUp(...clues) : fallback;
+  }
+
+  function ambiguousSwipe(key, type) {
+    return swipeBindingTypes.has(type) && swipeOrigin(key, null) === null &&
+      swipePairs(type).some(([, , legacy, configured]) => configured(key[legacy]));
+  }
+
+  function swipeKeyNeedsOrigin(key) {
+    if (typeof key?.type !== "string") return false;
+    const nested = key.composeOverride;
+    return ambiguousSwipe(key, key.type) || (!!nested && typeof nested === "object" && !Array.isArray(nested) &&
+      ambiguousSwipe(nested, Object.hasOwn(nested, "type") ? nested.type : key.type));
+  }
+
+  function swappedSwipeFields(key, type, fallback) {
+    if (!swipeBindingTypes.has(type)) return null;
+    const pairs = swipePairs(type);
+    if (!pairs.some(([up, down, legacy, configured]) => {
+      if (!Object.hasOwn(key, up) && !Object.hasOwn(key, down)) return configured(key[legacy]);
+      return !equalLayoutValue(configured(key[up]) ? key[up] : null, configured(key[down]) ? key[down] : null);
+    })) return null;
+    const result = { ...key };
+    const legacyUp = swipeOrigin(key, fallback);
+    for (const [up, down, legacy, configured] of pairs) {
+      if (Object.hasOwn(key, up) || Object.hasOwn(key, down)) {
+        if (Object.hasOwn(key, up)) result[down] = key[up]; else delete result[down];
+        if (Object.hasOwn(key, down)) result[up] = key[down]; else delete result[up];
+      } else if (configured(key[legacy])) {
+        if (typeof legacyUp !== "boolean") throw new Error("请先选择旧单槽划动原来对应的方向。");
+        result[legacyUp ? down : up] = key[legacy];
+        delete result[legacy];
+      }
+    }
+    return result;
+  }
+
+  function swappedSwipeKey(key, fallback) {
+    if (typeof key?.type !== "string") return null;
+    const result = swappedSwipeFields(key, key.type, fallback);
+    const nested = key.composeOverride;
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) return result;
+    const override = swappedSwipeFields(nested, Object.hasOwn(nested, "type") ? nested.type : key.type, fallback);
+    return override ? { ...(result || key), composeOverride: override } : result;
   }
 
   // 与 app migrateDirectionalSwipeFields 一致：只有带方向线索的键才迁移
@@ -4028,15 +4085,11 @@
   function previewTitleFromObj(key) {
     if (!key || typeof key !== "object") return "?";
     if (key.type === "AlphabetKey" || key.type === "MacroKey") {
-      if (typeof key.displayText === "string" && key.displayText) {
+      const display = keyFaceDisplayText(key);
+      if (display) {
         // 显式 displayText 不参与 CapsState.None 的小写归一化（KeyDef.keepDisplayTextCase），
         // 但 App 在 Shift 单次态仍会把单字母改写成大写。
-        return state.previewShift && /^[A-Za-z]$/.test(key.displayText)
-          ? key.displayText.toUpperCase()
-          : key.displayText;
-      }
-      if (key.displayText && typeof key.displayText === "object") {
-        return key.displayText[state.selectedSubmode] || key.displayText.default || Object.values(key.displayText)[0] || "?";
+        return state.previewShift && /^[A-Za-z]$/.test(display) ? display.toUpperCase() : display;
       }
     }
     switch (key.type) {
@@ -4498,24 +4551,61 @@
     return `keys.letter.${value.toLowerCase()}`;
   }
 
+  function keyFaceDisplayText(key) {
+    const value = key?.displayText;
+    if (typeof value === "string") return value;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      for (const name of [state.selectedSubmode, "default", ""]) {
+        if (Object.hasOwn(value, name) && typeof value[name] === "string") return value[name];
+      }
+    }
+    return "";
+  }
+
+  function singleFcitxTapCode(key) {
+    const steps = key?.tap?.macro;
+    if (!Array.isArray(steps) || steps.length !== 1 || steps[0]?.type !== "tap") return null;
+    const refs = steps[0].keys;
+    return Array.isArray(refs) && refs.length === 1 && typeof refs[0]?.fcitx === "string" ? refs[0].fcitx : null;
+  }
+
+  function numericFaceSlot(label, code) {
+    if (/^[0-9]$/.test(label) && (code === label || code === `KP_${label}`)) return `keys.numpad.${label}`;
+    const operator = { "+": "Add", "-": "Subtract", "*": "Multiply", "/": "Divide", "=": "Equal", ".": "Decimal" }[label];
+    return typeof operator === "string" && code === `KP_${operator}` ? `keys.numpad.${operator.toLowerCase()}` : null;
+  }
+
+  function letterFacePair(key) {
+    if (!key || explicitIconSlotOf(key) || (key.type !== "AlphabetKey" && key.type !== "MacroKey")) return null;
+    const fallback = key.type === "MacroKey" ? key.label : key.main;
+    const visible = keyFaceDisplayText(key) || fallback;
+    if (typeof visible !== "string" || !/^[A-Za-z] [A-Za-z]$/.test(visible)) return null;
+    const code = key.type === "MacroKey" ? singleFcitxTapCode(key) : key.main;
+    const first = letterIconSlotOfText(visible[0]);
+    return first === letterIconSlotOfText(code) ? [first, letterIconSlotOfText(visible[2])] : null;
+  }
+
   function automaticIconSlotOf(key) {
     if (!key || typeof key !== "object") return null;
     switch (key.type) {
-      case "AlphabetKey": return letterIconSlotOfText(key.main);
+      case "AlphabetKey": {
+        const slot = letterIconSlotOfText(keyFaceDisplayText(key) || key.main);
+        return slot === letterIconSlotOfText(key.main) ? slot : null;
+      }
       case "MacroKey": {
-        const visible = typeof key.displayText === "string" && key.displayText
-          ? key.displayText : String(key.label == null ? "" : key.label);
+        const visible = keyFaceDisplayText(key) || String(key.label ?? "");
+        const code = singleFcitxTapCode(key);
+        if (!code) return null;
         const slot = letterIconSlotOfText(visible);
-        if (!slot) return null;
-        const steps = Array.isArray(key.tap?.macro) ? key.tap.macro : [];
-        if (steps.length !== 1) return null;
-        const step = steps[0];
-        if (!step || typeof step !== "object" || (step.type || "tap") !== "tap") return null;
-        const keys = Array.isArray(step.keys) ? step.keys : [];
-        if (keys.length !== 1) return null;
-        const ref = keys[0];
-        if (!ref || typeof ref !== "object" || ref.fcitx == null) return null;
-        return String(ref.fcitx).toLowerCase() === visible.toLowerCase() ? slot : null;
+        return slot && slot === letterIconSlotOfText(code) ? slot : numericFaceSlot(visible, code);
+      }
+      case "NumPadKey": {
+        const label = String(key.label ?? "0");
+        const input = key.sym ?? label;
+        const literal = String(input).trim();
+        if (/^[0-9]$/.test(label) && /^(?:\d+|0x[\da-f]+|#[\da-f]+)$/i.test(literal) &&
+            Number(literal.replace(/^#/, "0x")) === label.charCodeAt(0)) return `keys.numpad.${label}`;
+        return numericFaceSlot(label, resolveNumpadSymName(input));
       }
       case "CapsKey": return state.previewShift ? "keys.capslock.once" : "keys.capslock.none";
       case "BackspaceKey": return "keys.backspace";
@@ -4535,7 +4625,7 @@
     if (!slot) return null;
     const theme = currentIconThemeEntry && currentIconThemeEntry();
     const raw = theme && theme.icons ? theme.icons[slot] : null;
-    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+    return typeof raw === "string" && raw.trim() ? (inlineSvgSource(raw) || raw.trim()) : null;
   }
 
   function keyIconPreviewHtml(key) {
@@ -4577,7 +4667,253 @@
     return `<img class="layout-key-icon" src="${escapeAttr(url)}" alt="">`;
   }
 
+  const textFaceTypes = new Set(["AlphabetKey", "MacroKey", "NumPadKey", "LayoutSwitchKey", "LayerSwitchKey", "SpaceKey", "StickyModifierKey", "SymbolKey"]);
+  const keyFaceSources = new Map();
+  const keyFaceRasters = new Map();
+  const keyFaceBindings = new WeakMap();
+  const keyFacePixelLimit = 1024 * 1024;
+  let keyFaceCachedPixels = 0;
+  const wideKeyFacePref = "f5a-editor-preview-wide-key-icons";
+  let previewWideKeyIcons = false;
+  try { previewWideKeyIcons = localStorage.getItem(wideKeyFacePref) === "1"; } catch (_) {}
+
+  function keyFaceSpec(key) {
+    if (!textFaceTypes.has(key?.type)) return null;
+    const pair = letterFacePair(key);
+    if (pair) return { kind: "pair", slots: pair };
+    const slot = effectiveIconSlotOf(key);
+    const raw = iconThemeValueForSlot(slot);
+    if (!raw || !isInlineSvgValue(raw)) return null;
+    return { kind: explicitIconSlotOf(key) ? "wide" : "single", slots: [slot] };
+  }
+
+  const keyFaceNamedColors = Object.freeze({ black: "000000", darkgray: "444444", darkgrey: "444444", gray: "888888", grey: "888888",
+    lightgray: "cccccc", lightgrey: "cccccc", white: "ffffff", red: "ff0000", green: "00ff00", lime: "00ff00", blue: "0000ff",
+    yellow: "ffff00", cyan: "00ffff", aqua: "00ffff", magenta: "ff00ff", fuchsia: "ff00ff", maroon: "800000", navy: "000080",
+    olive: "808000", purple: "800080", silver: "c0c0c0", teal: "008080" });
+
+  function keyFaceColor(raw) {
+    const value = raw.trim().toLowerCase();
+    const hex = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/.test(value) ? value.slice(1) : keyFaceNamedColors[value];
+    return typeof hex === "string" ? parseInt(hex.padStart(8, "f"), 16) : null;
+  }
+
+  function mapKeyFacePaint(svg, visit) {
+    return svg.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<[A-Za-z_][\w:.-]*(?:[^<>"']|"[^"]*"|'[^']*')*>/g, tag => {
+      if (!/^<[A-Za-z_]/.test(tag)) return tag;
+      return tag.replace(/(\s+)([\w:.-]+)(\s*=\s*)("[^"]*"|'[^']*')/g, (attr, space, name, equal, quoted) => {
+        if (name !== "fill" && name !== "stroke") return attr;
+        const color = keyFaceColor(quoted.slice(1, -1));
+        const replacement = color === null ? null : visit(color);
+        return replacement ? `${space}${name}${equal}${quoted[0]}${replacement}${quoted[0]}` : attr;
+      });
+    });
+  }
+
+  function keyFaceInkHex(css) {
+    const value = String(css).trim();
+    const cssHex = /^#([a-f\d]{6})(?:[a-f\d]{2})?$/i.exec(value);
+    if (cssHex) return `#${cssHex[1]}`;
+    const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(value);
+    if (rgb) return `#${rgb.slice(1, 4).map(channel => Math.max(0, Math.min(255, Math.round(Number(channel)))).toString(16).padStart(2, "0")).join("")}`;
+    return typeof keyFaceNamedColors[value] === "string" ? `#${keyFaceNamedColors[value]}` : null;
+  }
+
+  function keyFaceSvgAtSize(source, width, height, ink) {
+    const hex = keyFaceInkHex(ink);
+    const svg = !source.monochrome && hex ? mapKeyFacePaint(source.svg, color =>
+      ((color >>> 16) & 255) <= 48 && ((color >>> 8) & 255) <= 48 && (color & 255) <= 48 ? hex : null) : source.svg;
+    return svg.replace(/^<svg/i, `<svg width="${width}" height="${height}"`);
+  }
+
+  function faceSvgSource(raw) {
+    if (keyFaceSources.has(raw)) return keyFaceSources.get(raw);
+    const source = inlineSvgSource(raw);
+    if (!source) return null;
+    const head = /^<svg(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/i.exec(source);
+    if (!head) return null;
+    let box = null, rootNamespace = null;
+    const open = head[0].replace(/\s+([\w:.-]+)\s*=\s*("[^"]*"|'[^']*')/g, (attribute, name, value) => {
+      if (name === "xmlns") rootNamespace = value.slice(1, -1);
+      if (name === "viewBox") {
+        const nums = value.slice(1, -1).trim().split(/[\s,]+/).map(Number);
+        if (nums.length === 4 && nums.every(Number.isFinite) && nums[2] > 0 && nums[3] > 0) box = nums.slice(2);
+      }
+      return name === "width" || name === "height" ? "" : attribute;
+    });
+    if (rootNamespace !== null && rootNamespace !== "http://www.w3.org/2000/svg") return null;
+    const namespace = rootNamespace === null ? ' xmlns="http://www.w3.org/2000/svg"' : "";
+    const xlink = source.includes("xlink:") && !/\sxmlns:xlink\s*=/.test(open) ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : "";
+    const svg = open.replace(/^<svg/i, `<svg${namespace}${xlink}`) + source.slice(head[0].length);
+    let firstGray = null;
+    let monochrome = true;
+    mapKeyFacePaint(svg, color => {
+      if ((color >>> 24) !== 0) {
+        const red = (color >>> 16) & 255, green = (color >>> 8) & 255, blue = color & 255;
+        if (red !== green || green !== blue || (firstGray !== null && firstGray !== color)) monochrome = false;
+        firstGray = color;
+      }
+      return null;
+    });
+    const parsed = { box, svg, monochrome };
+    if (keyFaceSources.size >= 64) keyFaceSources.delete(keyFaceSources.keys().next().value);
+    keyFaceSources.set(raw, parsed);
+    return parsed;
+  }
+
+  function keyFaceGeometry(width, keyHeight, scale, density) {
+    if (![width, keyHeight, scale, density].every(value => Number.isFinite(value) && value > 0)) return null;
+    const unit = scale / density;
+    const size = Math.max(8, Math.floor(Math.min(Math.round(24 * density), Math.round(keyHeight / unit * 0.68)) / 8) * 8);
+    if (size * size > keyFacePixelLimit) return null;
+    return { size, available: Math.floor(width / unit + 1e-7), unit };
+  }
+
+  function keyFaceDensity() {
+    const measured = state.themeAppSync?.previewMetrics;
+    return measured && Number.isFinite(Number(measured.screenWidthPx)) && Number.isFinite(Number(measured.screenHeightPx))
+      ? Math.max(0.1, Number(measured.density) || 1) : NOMINAL_PREVIEW_DEVICE.density;
+  }
+
+  function keyFaceWideWidth(source, size, available, allowWide) {
+    if (!allowWide || !source.box || source.box[0] <= source.box[1]) return size;
+    const natural = Math.ceil(size * source.box[0] / source.box[1]);
+    return natural <= available && natural * size <= keyFacePixelLimit ? natural : 0;
+  }
+
+  function keyFacePairPlacement(size, available, first, second) {
+    if (!first || !second) return null;
+    const width = Math.min(2 * size, available);
+    const leftWidth = first[1] - first[0] + 1;
+    const spare = width - leftWidth - (second[1] - second[0] + 1);
+    if (spare < 0) return null;
+    if (width === 2 * size) return { width, starts: [0, size] };
+    const gap = Math.min(size - 1 - first[1] + second[0], spare);
+    const leading = Math.floor((spare - gap) / 2);
+    return { width, starts: [leading - first[0], leading + leftWidth + gap - second[0]] };
+  }
+
+  function loadKeyFaceRaster(source, width, height, color) {
+    const token = JSON.stringify([source.svg, width, height, color]);
+    const hit = keyFaceRasters.get(token);
+    if (hit) {
+      keyFaceRasters.delete(token);
+      keyFaceRasters.set(token, hit);
+      return hit.result;
+    }
+    const pixels = width * height;
+    if (!(pixels > 0 && pixels <= keyFacePixelLimit)) return Promise.resolve(null);
+    const result = (async () => {
+      const codec = window.F5aToolbarPreview;
+      if (!codec?.svgDataUrl || typeof Image !== "function") return null;
+      const svg = keyFaceSvgAtSize(source, width, height, color);
+      const url = codec.svgDataUrl(svg);
+      if (!url) return null;
+      const image = new Image();
+      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url; });
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      context.drawImage(image, 0, 0, width, height);
+      if (source.monochrome) {
+        context.globalCompositeOperation = "source-in";
+        context.fillStyle = color;
+        context.fillRect(0, 0, width, height);
+      }
+      const data = context.getImageData(0, 0, width, height).data;
+      let left = width;
+      let right = -1;
+      for (let pos = 3; pos < data.length; pos += 4) {
+        if (data[pos]) {
+          const column = ((pos - 3) / 4) % width;
+          left = Math.min(left, column);
+          right = Math.max(right, column);
+        }
+      }
+      return right >= left ? { canvas, ink: [left, right] } : null;
+    })().catch(() => null);
+    keyFaceRasters.set(token, { result, pixels });
+    keyFaceCachedPixels += pixels;
+    while (keyFaceRasters.size > 64 || keyFaceCachedPixels > 4 * keyFacePixelLimit) {
+      const oldest = keyFaceRasters.keys().next().value;
+      keyFaceCachedPixels -= keyFaceRasters.get(oldest).pixels;
+      keyFaceRasters.delete(oldest);
+    }
+    return result;
+  }
+
+  async function prepareKeyFace(kind, rawIcons, geometry, color, wide) {
+    if (!geometry) return null;
+    const { size, available } = geometry;
+    const sources = rawIcons.map(faceSvgSource);
+    if (sources.some(source => !source)) return null;
+    if (kind === "pair") {
+      const frames = await Promise.all(sources.map(source => loadKeyFaceRaster(source, size, size, color)));
+      const placement = keyFacePairPlacement(size, available, frames[0]?.ink, frames[1]?.ink);
+      return placement && { ...placement, frames, height: size };
+    }
+    const width = keyFaceWideWidth(sources[0], size, available, kind === "wide" && wide);
+    if (!width) return null;
+    const frame = await loadKeyFaceRaster(sources[0], width, size, color);
+    return frame && { width, height: size, frames: [frame], starts: [0] };
+  }
+
+  function paintKeyFace(context, face, left, top, unit) {
+    context.save();
+    context.translate(left, top);
+    context.scale(unit, unit);
+    context.beginPath();
+    context.rect(0, 0, face.width, face.height);
+    context.clip();
+    face.frames.forEach((frame, index) => context.drawImage(frame.canvas, face.starts[index], 0));
+    context.restore();
+  }
+
+  function bindPreviewKeyFaces(root, scale) {
+    const density = keyFaceDensity();
+    for (const host of root.querySelectorAll(".layout-key-face")) {
+      const key = host.closest(".layout-key");
+      const art = host.querySelector("canvas");
+      const fallback = host.querySelector(".layout-key-face-fallback");
+      const bounds = key.getBoundingClientRect();
+      const style = getComputedStyle(key);
+      const gap = parseFloat(style.getPropertyValue("--preview-key-vgap")) || 0;
+      const width = host.dataset.faceSpace === "1" && state.themeAppSync.borderEnabled === false
+        ? Math.min(bounds.width, key.parentElement.getBoundingClientRect().width - 20 * scale) : bounds.width;
+      const geometry = keyFaceGeometry(width, bounds.height + 2 * gap, scale, density);
+      const slots = [host.dataset.faceSlot, host.dataset.faceSecond].filter(Boolean);
+      const sources = slots.map(iconThemeValueForSlot);
+      const last = keyFaceBindings.get(host);
+      const shape = geometry && `${geometry.size}:${geometry.available}:${geometry.unit}:${previewWideKeyIcons}`;
+      if (last && shape === last.shape && style.color === last.color && sources.every((source, index) => source === last.sources[index])) continue;
+      const binding = { sources, shape, color: style.color };
+      keyFaceBindings.set(host, binding);
+      art.hidden = true;
+      fallback.hidden = false;
+      host.dataset.faceState = "text";
+      if (!geometry) continue;
+      prepareKeyFace(host.dataset.faceKind, sources, geometry, binding.color, previewWideKeyIcons).then(face => {
+        if (!face || !host.isConnected || keyFaceBindings.get(host) !== binding ||
+            slots.some((slot, index) => iconThemeValueForSlot(slot) !== sources[index])) return;
+        art.width = face.width;
+        art.height = face.height;
+        art.style.width = `${face.width * geometry.unit}px`;
+        art.style.height = `${face.height * geometry.unit}px`;
+        paintKeyFace(art.getContext("2d"), face, 0, 0, 1);
+        fallback.hidden = true;
+        art.hidden = false;
+        host.dataset.faceState = "icon";
+      });
+    }
+  }
+
   function previewKeyFaceHtml(key) {
+    const spec = keyFaceSpec(key);
+    if (spec) {
+      const label = escapeHtml(previewTitleFromObj(key));
+      return `<span class="layout-key-face" role="img" aria-label="${escapeAttr(previewTitleFromObj(key))}" data-face-kind="${spec.kind}" data-face-slot="${escapeAttr(spec.slots[0])}"${spec.slots[1] ? ` data-face-second="${escapeAttr(spec.slots[1])}"` : ""}${key.type === "SpaceKey" ? ' data-face-space="1"' : ""} data-face-state="text"><canvas class="layout-key-icon" aria-hidden="true" hidden></canvas><span class="layout-key-face-fallback">${label}</span></span>`;
+    }
     const themeIcon = keyIconPreviewHtml(key);
     if (themeIcon) return themeIcon;
     if (key?.type === "LanguageKey" || key?.type === "MiniSpaceKey") {
@@ -4589,11 +4925,11 @@
 
   function resolvePreviewKey(sourceKey) {
     const override = state.previewComposing && sourceKey?.composeOverride;
-    if (!override || typeof override !== "object" || !override.type) {
+    if (!override || typeof override !== "object" || Array.isArray(override)) {
       return { key: sourceKey, appearanceKey: sourceKey };
     }
     // App 的合成覆盖替换文字/图标/动作，尺寸、外观类型和透明标记沿用基础键。
-    const key = { ...override, weight: sourceKey.weight, rowHeightPercent: sourceKey.rowHeightPercent,
+    const key = { ...override, type: override.type ?? sourceKey.type, weight: sourceKey.weight, rowHeightPercent: sourceKey.rowHeightPercent,
       splitAfter: sourceKey.splitAfter, transparent: sourceKey.transparent };
     let appearanceKey = sourceKey;
     if (override.independentColor === true) {
@@ -4892,6 +5228,7 @@
   function renderLayoutPreview() {
     scheduleHistoryCommit();
     const root = el("layout-preview");
+    window.F5aPreviewRipple?.reset(root);
     const textEditor = state.selectedBase === TEXT_EDITOR_LAYOUT_NAME;
     root.style.width = "";
     root.classList.toggle("layout-preview-text-editor", textEditor);
@@ -5005,7 +5342,8 @@
     // （visibility:hidden 仍参与布局），状态区叠在它上方并裁剪收口。因为高度由未展开时的
     // 键盘行决定，所以勾选前后卡片外框尺寸、工具栏位置都不位移；状态区条目比按键少，
     // 下方留白是正常结果，不为了填满而拉伸按键。
-    const keyboardAreaHtml = buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys, rowsHtml, cfg, auxGeometry);
+    const keyboardAreaHtml = buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys,
+      `<div class="preview-ripple-board">${rowsHtml}</div>`, cfg, auxGeometry);
     root.innerHTML = kbToolbarHtml + (kbStatusAreaHtml
       ? `<div class="kb-tb-status-stage"><div class="kb-tb-status-underlay" aria-hidden="true">${keyboardAreaHtml}</div><div class="kb-tb-status-overlay">${kbStatusAreaHtml}</div></div>`
       : keyboardAreaHtml);
@@ -5192,7 +5530,9 @@
   }
 
   function fitLayoutPreviewText() {
-    const scale = Number.parseFloat(el("layout-preview")?.style.getPropertyValue("--preview-scale")) || 1;
+    const root = el("layout-preview");
+    const scale = Number.parseFloat(root?.style.getPropertyValue("--preview-scale")) || 1;
+    if (root) bindPreviewKeyFaces(root, scale);
     const canvas = fitLayoutPreviewText.canvas || (fitLayoutPreviewText.canvas = document.createElement("canvas"));
     const ctx = canvas.getContext("2d");
     const fitText = (node, maxSize, minSize, weight, reserve = 8) => {
@@ -5201,7 +5541,8 @@
       reserve *= scale;
       const key = node.closest(".layout-key");
       if (!key) return;
-      if (node.querySelector(".layout-key-icon")) { node.style.lineHeight = "normal"; return; }
+      const icon = node.querySelector(".layout-key-icon");
+      if (icon && !icon.hidden) { node.style.lineHeight = "normal"; return; }
       const value = node.textContent || "";
       if (!value || key.clientWidth <= 0 || key.clientHeight <= 0) return;
       const width = Math.max(1, key.clientWidth - Math.min(reserve, key.clientWidth / 2));
@@ -5557,12 +5898,14 @@
         <span class="row-drag-handle" title="拖拽第 ${rowIndex + 1} 行排序">${rowIndex + 1}<span aria-hidden="true">⠿</span></span>
         <div class="chip-list key-list" data-row-index="${rowIndex}" title="按住空白处可上下拖拽调整行顺序"></div>
         <button type="button" class="row-settings" title="第 ${rowIndex + 1} 行设置：行高与分体断点" ${row.length ? "" : "disabled"}>设置</button>
+        <button type="button" class="row-swipe-menu mini-button" aria-label="第 ${rowIndex + 1} 行操作" aria-haspopup="dialog" aria-controls="layout-swipe-menu">⋯</button>
         <button class="row-add-key" title="新增按键">+</button>
         <button class="row-copy" title="复制整行" ${state.selectedBase === TEXT_EDITOR_LAYOUT_NAME ? "disabled" : ""}>⧉</button>
         <button class="row-delete" title="删除行">🗑</button>
       `;
       block.querySelector(".row-add-key").addEventListener("click", () => openLayoutKeyDialog(rowIndex, -1, true));
       block.querySelector(".row-settings").addEventListener("click", () => openLayoutRowSettings(rowIndex));
+      block.querySelector(".row-swipe-menu").addEventListener("click", () => openRowSwipeMenu(rowIndex));
       block.querySelector(".row-copy").addEventListener("click", () => copyLayoutRow(rowIndex));
       block.querySelector(".row-delete").addEventListener("click", () => deleteRow(rowIndex));
       bindRowDrag(block);
@@ -5641,6 +5984,58 @@
 
   function rowSettingsContext() {
     return JSON.stringify([state.selectedBase, state.selectedSubmode, !!state.editingSplit]);
+  }
+
+  function showSwipeMenu(title, read, apply, note) {
+    const keys = read();
+    if (!keys) return;
+    swipeMenuSession = { read, apply, source: JSON.stringify(keys) };
+    el("layout-swipe-menu-title").textContent = title;
+    el("layout-swipe-menu-origin").value = "";
+    el("layout-swipe-menu-origin-row").hidden = !keys.some(swipeKeyNeedsOrigin);
+    const eligible = keys.some(key => swappedSwipeKey(key, true));
+    el("layout-swipe-menu-swap").disabled = !eligible || !el("layout-swipe-menu-origin-row").hidden;
+    setStatus("layout-swipe-menu-status", eligible ? note : "没有可互换的上下滑动作或副标签。", "");
+    el("layout-swipe-menu").showModal();
+  }
+
+  function applySwipeMenu() {
+    const session = swipeMenuSession;
+    const keys = session?.read();
+    if (!keys || JSON.stringify(keys) !== session.source) {
+      setStatus("layout-swipe-menu-status", "目标已变化，请关闭并重新选择。", "err");
+      return false;
+    }
+    const origin = el("layout-swipe-menu-origin").value;
+    if (keys.some(swipeKeyNeedsOrigin) && !["up", "down"].includes(origin)) return false;
+    const changes = keys.map(key => swappedSwipeKey(key, origin === "up"));
+    if (!changes.some(Boolean)) return false;
+    session.apply(changes);
+    el("layout-swipe-menu").close();
+    return true;
+  }
+
+  function openRowSwipeMenu(rowIndex) {
+    if (layoutWorkspace && !layoutWorkspace.guard(() => openRowSwipeMenu(rowIndex))) return;
+    const context = rowSettingsContext();
+    const row = getRows()[rowIndex];
+    if (!row) return;
+    showSwipeMenu(`第 ${rowIndex + 1} 行操作`, () => context === rowSettingsContext() && getRows()[rowIndex] === row ? row : null, changes => {
+      const previousSource = JSON.stringify(getRows());
+      changes.forEach((key, index) => { if (key) row[index] = key; });
+      layoutWorkspace?.rebindAfterSwipe(previousSource);
+      syncLayoutUiFromState(false);
+      scheduleHistoryCommit();
+    }, "一次互换整行中已配置的按键；可撤销，不会写入设备。");
+  }
+
+  function openFullKeySwipeMenu() {
+    const original = keyDialogState.draft;
+    if (!original) return;
+    showSwipeMenu("按键操作", () => keyDialogState.draft === original ? [original] : null, ([key]) => {
+      keyDialogState.draft = key;
+      refreshKeyDialogSummaries();
+    }, "只修改当前按键草稿，点保存后写入本地布局。");
   }
 
   function openLayoutRowSettings(rowIndex) {
@@ -6416,11 +6811,11 @@
 
   function keyTypeCapabilities(type) {
     const displayTextTypes = new Set(["AlphabetKey", "MacroKey"]);
-    const swipeTypes = new Set(["LayoutSwitchKey", "SymbolKey", "CapsKey", "ReturnKey", "BackspaceKey"]);
+    const swipeTypes = new Set(["LayoutSwitchKey", "SymbolKey", "CapsKey", "ReturnKey", "BackspaceKey", "StickyModifierKey"]);
     // 方向性划动（app d156052b+4f0d6fb8）：普通键与宏键均支持上下分离；
     // SpaceKey 只保留旧单槽 swipe/swipeLabel（f84084c3），不参与方向迁移。
-    const directionalTypes = new Set(["LayoutSwitchKey", "SymbolKey", "CapsKey", "ReturnKey", "BackspaceKey", "MacroKey"]);
-    const labelTypes = new Set(["LayoutSwitchKey", "SymbolKey", "MacroKey"]);
+    const directionalTypes = swipeBindingTypes;
+    const labelTypes = new Set(["LayoutSwitchKey", "SymbolKey", "MacroKey", "StickyModifierKey"]);
     return {
       // PlaceholderKey：主=显示文本（可空，原样显示），副=副文本；无任何行为/弹出
       hasMainAlt: type === "AlphabetKey" || type === "PlaceholderKey",
@@ -6437,7 +6832,7 @@
       hasSwipeAction: type === "MacroKey" || swipeTypes.has(type) || type === "SpaceKey",
       hasDirectionalSwipeActions: directionalTypes.has(type),
       hasSpaceSwipeAction: type === "SpaceKey",
-      hasLongPressAction: type === "MacroKey",
+      hasLongPressAction: type === "MacroKey" || type === "StickyModifierKey",
       // NumPadKey：数字符号下拉（label + sym）；LayoutSwitchKey：切换目标下拉（subLabel）
       hasNumpadSym: type === "NumPadKey",
       hasSwitchTarget: type === "LayoutSwitchKey"
@@ -6446,10 +6841,12 @@
 
   function populateMainKeyFieldsFromDraft() {
     const key = keyDialogState.draft || {};
+    el("layout-key-group-origin").value = "";
     const type = key.type || "AlphabetKey";
     const typeSelect = el("layout-key-type");
-    typeSelect.innerHTML = keyTypes.map((t) => `<option value="${escapeAttr(t)}">${escapeHtml(keyTypeLabel(t))}</option>`).join("");
-    typeSelect.value = keyTypes.includes(type) ? type : "AlphabetKey";
+    typeSelect.innerHTML = (keyTypes.includes(type) ? keyTypes : [...keyTypes, type]).map((t) =>
+      `<option value="${escapeAttr(t)}">${escapeHtml(keyTypeLabel(t))}</option>`).join("");
+    typeSelect.value = type;
     el("layout-key-main").value = key.main || "";
     el("layout-key-alt").value = key.alt || "";
     el("layout-key-label").value = key.label || "";
@@ -6540,6 +6937,7 @@
     if (labelsSummary) labelsSummary.hidden = !showLabels;
     if (macroSummary) macroSummary.hidden = !showMacro;
     if (composeSummary) composeSummary.hidden = inComposeEdit;
+    if (!keyTypes.includes(type) && type !== "StickyModifierKey") { syncMacroEventButtonsEnabled(type); return; }
     if (!c.hasDisplayText && keyDialogState.draft) delete keyDialogState.draft.displayText;
     if (!c.hasSubLabel && keyDialogState.draft) delete keyDialogState.draft.subLabel;
     if (!c.hasSwipeLabel && keyDialogState.draft) delete keyDialogState.draft.swipeLabel;
@@ -6615,6 +7013,7 @@
   function refreshKeyDialogSummaries() {
     const key = keyDialogState.draft || {};
     const type = key.type || "AlphabetKey";
+    refreshMacroSwipeGroups();
     const c = keyTypeCapabilities(type);
     const displaySummary = !c.hasDisplayText ? "显示文本：当前类型不适用" :
       (key.displayText == null ? "显示文本：未设置" :
@@ -6667,6 +7066,7 @@
 
   function applyMainFieldsToDraft(key) {
     const type = el("layout-key-type").value.trim();
+    const keepUnknown = !keyTypes.includes(type) && type !== "StickyModifierKey";
     const previousNumpadSym = key.type === "NumPadKey" ? key.sym : null;
     const previousNumpadLabel = key.type === "NumPadKey" ? key.label : null;
     // 切换到空白占位键时清空普通键的文字，缺省就是透明的纯占位。
@@ -6688,7 +7088,7 @@
     if (c.hasMainAlt) {
       if (main.trim()) key.main = main; else delete key.main;
       if (alt.trim()) key.alt = alt; else delete key.alt;
-    } else {
+    } else if (!keepUnknown) {
       delete key.main;
       delete key.alt;
     }
@@ -6697,7 +7097,7 @@
       else if (type === "SymbolKey") key.label = label.trim() ? label : ".";
       else if (label.trim()) key.label = label;
       else delete key.label;
-    } else {
+    } else if (!keepUnknown) {
       delete key.label;
     }
     if (c.hasEditableSubLabel) {
@@ -6784,6 +7184,7 @@
   function normalizeDraftForSaveByAppRules(key) {
     const type = String(key?.type || "").trim();
     if (!type) throw new Error("type 不能为空");
+    if (!keyTypes.includes(type)) return;
     normalizeKeyFieldsForType(key);
     if (type === "AlphabetKey") {
       const main = String(key.main || "").trim();
@@ -6936,8 +7337,8 @@
     if (swipeRow && !swipeRow.hidden && key.type === "SpaceKey") {
       swipeRow.title = "仅在「划动空格键以移动光标」关闭时生效（该开关默认开启）";
     }
-    if (swipeUpRow) swipeUpRow.hidden = !c.hasDirectionalSwipeLabels;
-    if (swipeDownRow) swipeDownRow.hidden = !c.hasDirectionalSwipeLabels;
+    if (swipeUpRow) swipeUpRow.hidden = !c.hasDirectionalSwipeLabels || key.type === "MacroKey";
+    if (swipeDownRow) swipeDownRow.hidden = !c.hasDirectionalSwipeLabels || key.type === "MacroKey";
     if (altRow) altRow.hidden = !c.hasMacroLabels;
     if (longPressRow) longPressRow.hidden = !c.hasMacroLabels;
     el("layout-key-labels-dialog").showModal();
@@ -6970,7 +7371,7 @@
     }
     // 方向性划动标签（app d156052b/4f0d6fb8/4eae6539）：MacroKey 走 alt 槽位同排的上/下输入，
     // 普通键走 swipe 槽位同排的上/下输入；普通键的旧 swipeLabel 保留兼容。
-    if (c.hasDirectionalSwipeLabels) {
+    if (c.hasDirectionalSwipeLabels && type !== "MacroKey") {
       const up = el("layout-key-labels-swipe-up").value.trim();
       const down = el("layout-key-labels-swipe-down").value.trim();
       if (up) key.swipeUpLabel = up; else delete key.swipeUpLabel;
@@ -7014,9 +7415,9 @@
       }
     }
     const upRow = el("layout-key-macro-swipe-up-row");
-    if (upRow) upRow.hidden = !c.hasDirectionalSwipeActions;
+    if (upRow) upRow.hidden = !c.hasDirectionalSwipeActions || key.type === "MacroKey";
     const downRow = el("layout-key-macro-swipe-down-row");
-    if (downRow) downRow.hidden = !c.hasDirectionalSwipeActions;
+    if (downRow) downRow.hidden = !c.hasDirectionalSwipeActions || key.type === "MacroKey";
     el("layout-key-macro-dialog").showModal();
   }
 
@@ -7192,16 +7593,61 @@
     return steps.length > 3 ? `${preview} ... (${steps.length} steps)` : preview;
   }
 
-  function openMacroEventEditor(eventName) {
+  function macroDirectionFields(key) {
+    const value = el("layout-key-group-origin").value;
+    const oldUp = swipeOrigin(key, value === "up" ? true : value === "down" ? false : null);
+    if (oldUp === null && ambiguousSwipe(key, key.type)) return null;
+    const result = { ...key };
+    for (const [up, down, legacy, configured] of swipePairs("MacroKey")) {
+      if (!Object.hasOwn(key, up) && !Object.hasOwn(key, down) && configured(key[legacy])) {
+        result[oldUp ? up : down] = key[legacy];
+        delete result[legacy];
+      }
+    }
+    return result;
+  }
+
+  function refreshMacroSwipeGroups() {
+    const key = keyDialogState.draft;
+    const groups = el("layout-key-macro-directions");
+    groups.hidden = key?.type !== "MacroKey";
+    if (groups.hidden) return;
+    el("layout-key-group-origin-row").hidden = !ambiguousSwipe(key, key.type);
+    const resolved = macroDirectionFields(key);
+    for (const [side, event] of [["up", "swipeUp"], ["down", "swipeDown"]]) {
+      const field = el(`layout-key-group-${side}-label`);
+      const text = resolved?.[event + "Label"] ?? "";
+      if (field.value !== text) field.value = text;
+      field.disabled = !resolved;
+      el(`layout-key-group-${side}-edit`).disabled = !resolved;
+      el(`layout-key-group-${side}-summary`).textContent = resolved
+        ? formatMacroStepsSummary(readMacroStepsFromAction(resolved[event])) : "待确认旧方向";
+    }
+  }
+
+  function editGroupedSwipeLabel(side, value) {
+    if (keyDialogState.draft?.type !== "MacroKey") return;
+    const key = macroDirectionFields(keyDialogState.draft);
+    if (!key) return;
+    const field = side === "up" ? "swipeUpLabel" : "swipeDownLabel";
+    if (value) key[field] = value;
+    else { delete key[field]; if (!("swipeUpLabel" in key || "swipeDownLabel" in key)) delete key.altLabel; }
+    keyDialogState.draft = key;
+    refreshKeyDialogSummaries();
+  }
+
+  function openMacroEventEditor(eventName, fromGroup = false) {
     resetMacroStepDragState();
-    const key = keyDialogState.draft || {};
+    const original = keyDialogState.draft || {};
+    const key = fromGroup ? macroDirectionFields(original) : original;
+    if (!key || (fromGroup && key.type !== "MacroKey")) return;
     // 方向性事件：swipeUp/swipeDown；旧单槽 swipe 仅 SpaceKey 与无方向键保留
     const actionKey = eventName === "tap" ? "tap"
       : eventName === "swipeUp" ? "swipeUp"
       : eventName === "swipeDown" ? "swipeDown"
       : eventName === "swipe" ? "swipe" : "longPress";
     state.macroEventEditor = {
-      eventName,
+      eventName, fromGroup,
       steps: readMacroStepsFromAction(key[actionKey])
     };
     renderMacroEventEditor();
@@ -7440,8 +7886,9 @@
       return;
     }
     const action = buildMacroActionFromSteps(normalized);
-    const key = keyDialogState.draft || {};
-    const evName = state.macroEventEditor.eventName;
+    const { eventName: evName, fromGroup } = state.macroEventEditor;
+    const key = fromGroup ? macroDirectionFields(keyDialogState.draft) : keyDialogState.draft || {};
+    if (!key) return;
     const actionKey = evName === "tap" ? "tap"
       : evName === "swipeUp" ? "swipeUp"
       : evName === "swipeDown" ? "swipeDown"
@@ -7449,10 +7896,12 @@
     if (action) key[actionKey] = action;
     else delete key[actionKey];
     // 新旧宏不并存：方向宏任一存在即清旧 swipe（与 app putDirectionalSwipeFields 一致）
-    if ((key.swipeUp != null || key.swipeDown != null) && evName !== "swipe") delete key.swipe;
+    if (fromGroup) {
+      if (!("swipeUp" in key || "swipeDown" in key)) delete key.swipe;
+    } else if ((key.swipeUp != null || key.swipeDown != null) && evName !== "swipe") delete key.swipe;
     keyDialogState.draft = key;
     el("layout-key-macro-event-dialog").close();
-    openMacroDialog();
+    if (!fromGroup) openMacroDialog();
     refreshKeyDialogSummaries();
   }
 
@@ -8774,6 +9223,7 @@
   function restoreLayoutJsonDraft() {
     try { layoutJsonDraft = localStorage.getItem(LAYOUT_JSON_DRAFT_KEY); } catch (_) {}
     if (layoutJsonDraft === null) return;
+    el("layout-json-card").open = true;
     state.suppressLayoutJsonInput = true;
     setLayoutJsonText(layoutJsonDraft);
     state.suppressLayoutJsonInput = false;
@@ -8967,9 +9417,9 @@
     }
   }
 
-  function syncLayoutUiFromState() {
+  function syncLayoutUiFromState(normalize = true) {
     try {
-      state.layout = normalizeLayoutObject(state.layout);
+      if (normalize !== false) state.layout = normalizeLayoutObject(state.layout);
       ensureSelection();
       renderSelectors();
       renderLayoutEditor();
@@ -9069,6 +9519,13 @@
     });
     el("layout-add-dialog-cancel").addEventListener("click", () => el("layout-add-dialog").close());
     el("layout-row-settings-save").addEventListener("click", saveLayoutRowSettings);
+    el("layout-swipe-menu-origin").addEventListener("change", () => {
+      el("layout-swipe-menu-swap").disabled = !["up", "down"].includes(el("layout-swipe-menu-origin").value);
+    });
+    el("layout-swipe-menu-swap").addEventListener("click", applySwipeMenu);
+    el("layout-swipe-menu-close").addEventListener("click", () => el("layout-swipe-menu").close());
+    el("layout-swipe-menu").addEventListener("close", () => { swipeMenuSession = null; });
+    el("layout-key-swipe-menu").addEventListener("click", openFullKeySwipeMenu);
     el("layout-row-settings-cancel").addEventListener("click", () => el("layout-row-settings-dialog").close());
     el("layout-row-settings-keep-together").addEventListener("change", () => {
       el("layout-row-settings-boundary").disabled = !!state.editingSplit && el("layout-row-settings-keep-together").checked;
@@ -9143,6 +9600,7 @@
         saveLabelsDialog,
         saveMacroDialog,
         openMacroEventEditor,
+        editGroupedSwipeLabel, refreshMacroSwipeGroups,
         addMacroEventStep,
         resetMacroStepDragState,
         saveMacroEventEditor,
@@ -9167,7 +9625,6 @@
     }
     const jsonCard = el("layout-json-card");
     if (jsonCard) {
-      // Source is expanded by default, but remains optional when restored folded.
       if (jsonCard.open) initLayoutJsonEditor();
       jsonCard.addEventListener("toggle", () => {
         if (!jsonCard.open) {
@@ -9590,7 +10047,10 @@
     }
   }
 
-  function canvasPreviewKeyIcon(key) {
+  function canvasPreviewKeyIcon(key, geometry) {
+    const spec = keyFaceSpec(key);
+    if (spec) return { kind: "key-face", shape: spec.kind, sources: spec.slots.map(iconThemeValueForSlot),
+      geometry, wide: previewWideKeyIcons };
     const slot = effectiveIconSlotOf(key);
     const raw = iconThemeValueForSlot(slot);
     if (raw) {
@@ -9610,6 +10070,13 @@
   }
 
   async function drawCanvasPreviewIcon(ctx, icon, x, y, width, height, size, foreground, cache) {
+    if (icon?.kind === "key-face") {
+      const face = await prepareKeyFace(icon.shape, icon.sources, icon.geometry, foreground, icon.wide);
+      if (!face) return false;
+      const unit = icon.geometry.unit;
+      paintKeyFace(ctx, face, x + (width - face.width * unit) / 2, y + (height - face.height * unit) / 2, unit);
+      return true;
+    }
     if (!icon?.value) return false;
     if (icon.kind === "text") {
       drawCenteredText(ctx, icon.value, x, y, width, height, size, foreground, 600, 7);
@@ -9677,7 +10144,9 @@
       keys.push({ key: deepClone(key), placeholder: sourceKey.type === "PlaceholderKey", auxiliary,
         keyX: slotX + hGap, keyY: slotY + vGap, keyW: Math.max(1, slotWidth - hGap * 2), keyH,
         colors: resolvePreviewColorsForKey(appearanceKey), main: previewTitleFromObj(key), alt: keySubText(key),
-        fontSize: previewMainFontMaxForKey(appearanceKey) * scale, icon: canvasPreviewKeyIcon(key),
+        fontSize: previewMainFontMaxForKey(appearanceKey) * scale, icon: canvasPreviewKeyIcon(key,
+          keyFaceGeometry(slotWidth - 2 * (key.type === "SpaceKey" && !cfg.borderEnabled ? Math.max(hGap, 10 * scale) : hGap),
+            slotHeight, scale, keyFaceDensity())),
         punctPlacement: nativeLayout.mode, nativeLayout, labelHPadding: hGap,
         pill: cfg.borderEnabled ? !!cfg.gboardStyle && action
           : appearanceKey.type === "ReturnKey" || (!!cfg.gboardStyle && action),
@@ -10843,7 +11312,12 @@
     return getSelectedImeLayoutProfile();
   }
 
-  async function loadLayoutFromIme(profileOverride = "") {
+  function reportLayoutImeResult(message, mode, showInConnectionCard = true) {
+    setStatus("layout-json-status", message, mode);
+    if (showInConnectionCard) setStatus("layout-ime-feedback", message, mode);
+  }
+
+  async function loadLayoutFromIme(profileOverride = "", showInConnectionCard = false) {
     const profile = String(profileOverride || getSelectedImeLayoutProfile() || "").trim();
     const suffix = profile ? `?profile=${encodeURIComponent(profile)}` : "";
     const payload = await imeApiRequest(`/api/v1/layout${suffix}`);
@@ -10852,7 +11326,7 @@
     ensureSelection();
     setSelectedImeLayoutProfile(payload.profile || profile || "");
     syncLayoutUiFromState();
-    setStatus("layout-json-status", "已从 IME 读取布局", "ok");
+    reportLayoutImeResult("已从 IME 读取布局", "ok", showInConnectionCard);
   }
 
   async function saveLayoutToIme() {
@@ -10862,7 +11336,7 @@
       method: "PUT",
       body: JSON.stringify({ profile, json: payload.json })
     });
-    setStatus("layout-json-status", `布局已保存到 IME（${profile || "default"}）`, "ok");
+    reportLayoutImeResult(`布局已保存到 IME（${profile || "default"}）`, "ok");
   }
 
   async function loadThemePrefsFromIme() {
@@ -11031,9 +11505,9 @@
     if (!hasApi) return;
     el("layout-ime-load")?.addEventListener("click", async () => {
       try {
-        await loadLayoutFromIme();
+        await loadLayoutFromIme("", true);
       } catch (e) {
-        setStatus("layout-json-status", `读取失败：${e.message}`, "err");
+        reportLayoutImeResult(`读取失败：${e.message}`, "err");
       }
     });
     el("layout-ime-profile-refresh")?.addEventListener("click", async () => {
@@ -11048,16 +11522,16 @@
       const selected = getSelectedImeLayoutProfile();
       setSelectedImeLayoutProfile(selected);
       try {
-        await loadLayoutFromIme(selected);
+        await loadLayoutFromIme(selected, true);
       } catch (e) {
-        setStatus("layout-json-status", `切换 profile 失败：${e.message}`, "err");
+        reportLayoutImeResult(`切换 profile 失败：${e.message}`, "err");
       }
     });
     el("layout-ime-save")?.addEventListener("click", async () => {
       try {
         await saveLayoutToIme();
       } catch (e) {
-        setStatus("layout-json-status", `保存失败：${e.message}`, "err");
+        reportLayoutImeResult(`保存失败：${e.message}`, "err");
       }
     });
     el("theme-ime-load")?.addEventListener("click", async () => {
@@ -11186,14 +11660,15 @@
     });
   }
 
+  function inlineSvgSource(value) {
+    if (typeof value !== "string") return null;
+    const clean = value.trim().replace(/^svg:\s*/i, "")
+      .replace(/^(?:(?:<\?xml[^>]*\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)\s*)+/i, "");
+    return /^<svg(?=[\s/>])/i.test(clean) ? clean : null;
+  }
+
   function isInlineSvgValue(value) {
-    if (!value || typeof value !== "string") return false;
-    const clean = value.trim()
-      .replace(/^\uFEFF/, "")
-      .replace(/^<\?xml[^>]*\?>\s*/i, "")
-      .replace(/^<!DOCTYPE[^>]*>\s*/i, "")
-      .replace(/^<!--[\s\S]*?-->\s*/, "");
-    return clean.toLowerCase().startsWith("<svg");
+    return inlineSvgSource(value) !== null;
   }
 
   function isInlineXmlDrawableValue(value) {
@@ -11370,7 +11845,8 @@
       fetchIconFilePreview(themeName, slot, value);
       return null;
     }
-    if (isInlineSvgValue(value)) return "svg:" + value;
+    const svg = inlineSvgSource(value);
+    if (svg) return "svg:" + svg;
     return null;
   }
 
@@ -11415,7 +11891,7 @@
   function renderSvgPreviewHtml(svg) {
     // SVG 只作为图片加载：脚本、事件、foreignObject 都不能访问编辑器 DOM。
     // 不用正则「净化」后内联；原始文本仍保留在主题中供编辑与导出。
-    const source = encodeURIComponent(String(svg).trim());
+    const source = encodeURIComponent(inlineSvgSource(svg) || String(svg).trim());
     return `<img class="icon-svg-preview" data-svg-source="${escapeAttr(source)}" src="${escapeAttr(svgPreviewDataUrl(svg))}" alt="SVG 图标" style="width:100%;height:100%;object-fit:contain;">`;
   }
 
@@ -11424,7 +11900,7 @@
     // 这里只补显示属性，安全隔离仍由 img 的图片加载上下文保证。
     const color = typeof getComputedStyle === "function"
       ? getComputedStyle(document.body).getPropertyValue("--text").trim() : "#e8ebf2";
-    const preview = String(svg).trim().replace(/<svg\b(?:"[^"]*"|'[^']*'|[^'">])*>/i, (tag) => {
+    const preview = (inlineSvgSource(svg) || String(svg).trim()).replace(/<svg\b(?:"[^"]*"|'[^']*'|[^'">])*>/i, (tag) => {
       let attrs = "";
       if (!/\sxmlns\s*=/.test(tag)) attrs += ` xmlns="http://www.w3.org/2000/svg"`;
       if (!/\scolor\s*=/.test(tag)) attrs += ` color="${escapeAttr(color || "#e8ebf2")}"`;
@@ -12474,7 +12950,7 @@
       });
   }
 
-  function restoreSnapshot(raw) {
+  function restoreSnapshot(raw, fromHistory = false) {
     let snap;
     try { snap = JSON.parse(raw); } catch (_) { return false; }
     if (!snap || typeof snap !== "object") return false;
@@ -12513,7 +12989,7 @@
       }
       syncThemeAppSyncUiFromState();
       saveLocalSplitPrefs();
-      syncLayoutUiFromState();
+      syncLayoutUiFromState(!fromHistory);
       renderThemeList();
       renderThemeEditor();
       syncThemeJsonFromState();
@@ -12533,7 +13009,7 @@
     if (!history.undoStack.length) return;
     const current = currentHistorySnapshot();
     const target = history.undoStack.at(-1);
-    if (restoreSnapshot(target)) {
+    if (restoreSnapshot(target, true)) {
       history.undoStack.pop();
       history.redoStack.push(current);
       history.lastCommitted = currentHistorySnapshot();
@@ -12548,7 +13024,7 @@
     if (!history.redoStack.length) return;
     const current = currentHistorySnapshot();
     const target = history.redoStack.at(-1);
-    if (restoreSnapshot(target)) {
+    if (restoreSnapshot(target, true)) {
       history.redoStack.pop();
       history.undoStack.push(current);
       history.lastCommitted = currentHistorySnapshot();
@@ -12762,7 +13238,8 @@
     const raw = entry && entry.icons ? entry.icons[slot] : null;
     if (typeof raw === "string" && raw.trim()) {
       const value = raw.trim();
-      if (isInlineSvgValue(value)) return { kind: "svg", value };
+      const svg = inlineSvgSource(value);
+      if (svg) return { kind: "svg", value: svg };
       if (isInlineXmlDrawableValue(value)) {
         const svg = vectorDrawableToSvg(value);
         if (svg) return { kind: "svg", value: svg };
@@ -12828,6 +13305,8 @@
   function syncPreviewToolbarUi() {
     const symbolPanel = state.activeTab === "tab-symbols";
     const textEditor = state.selectedBase === TEXT_EDITOR_LAYOUT_NAME && state.activeTab !== "tab-symbols";
+    const wide = el("preview-wide-key-icons");
+    if (wide) { wide.checked = previewWideKeyIcons; wide.disabled = textEditor || symbolPanel; }
     syncAltLabelControls('pt', textEditor || symbolPanel);
     const orientation = el("pt-orientation");
     if (orientation) orientation.value = state.previewOrientation;
@@ -12911,6 +13390,11 @@
   }
 
   function setupPreviewToolbar() {
+    el("preview-wide-key-icons")?.addEventListener("change", event => {
+      previewWideKeyIcons = !!event.target.checked;
+      try { localStorage.setItem(wideKeyFacePref, previewWideKeyIcons ? "1" : "0"); } catch (_) {}
+      renderLayoutPreview();
+    });
     ["pt-move-main-alt", "pt-alt-on-side", "pt-alt-side", "pt-show-alt"].forEach((id) => {
       el(id)?.addEventListener("change", () => {
         readAltLabelControls('pt');
@@ -13023,20 +13507,10 @@
 
   // ── 预览按键按压反馈 ──
   function setupPreviewPressFeedback() {
-    const root = el("layout-preview");
-    if (!root || root.dataset.pressBound) return;
-    root.dataset.pressBound = "1";
-    const clear = (event) => {
-      const key = event.target?.closest?.(".layout-key");
-      if (key) key.classList.remove("pressed");
-    };
-    root.addEventListener("pointerdown", (event) => {
-      const key = event.target?.closest?.(".layout-key");
-      if (key) key.classList.add("pressed");
+    window.F5aPreviewRipple?.attach(el("layout-preview"), el("preview-ripple-mode"), () => {
+      const colors = currentThemeEntry()?.colors || defaultThemeColors;
+      return normalizeColorValue(colors.waterRippleColor) ?? ((computeWaterRippleFallback(colors) | 0xff000000) >>> 0);
     });
-    root.addEventListener("pointerup", clear);
-    root.addEventListener("pointerleave", clear);
-    root.addEventListener("pointercancel", clear);
   }
 
   // ── JSON 实时校验（4 个 JSON 卡片共用）──
@@ -13248,6 +13722,17 @@
 
   function setupUiConvenienceFeatures() {
     setupSiteThemeToggle();
+    const options = document.querySelector(".site-options");
+    if (options) {
+      document.addEventListener("pointerdown", event => {
+        if (options.open && !options.contains(event.target)) options.open = false;
+      });
+      options.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        options.open = false;
+        options.querySelector("summary").focus();
+      });
+    }
     setupUndoRedo();
     setupFloatTools();
     setupPreviewToolbar();
@@ -13283,6 +13768,7 @@
     if (window.createLayoutWorkspace) {
       layoutWorkspace = window.createLayoutWorkspace({
         el, state, getRows, keyTypeCapabilities, keyTypeLabel, editorKeyLabel,
+        showSwipeMenu, equalLayoutValue,
         normalizeRowHeightKey, normalizeDraftForSaveByAppRules, setSplitRowDisabled,
         sync: syncLayoutUiFromState, openAdvanced: openKeyEditorDialog, renderPreview: renderLayoutPreview,
         hasSplitRows: () => !!getVariantRows(state.selectedBase, state.selectedSubmode)

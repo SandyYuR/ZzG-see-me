@@ -152,6 +152,125 @@
     const ctx = canvas.getContext('2d'); ctx.drawImage(bitmap, 0, 0); bitmap.close();
     return { width: canvas.width, height: canvas.height, at: (x,y) => [...ctx.getImageData(x,y,1,1).data] };
   }
+  async function verifyWatercolorKeyFacePixels() {
+    const watercolor = window.F5A_BUILTIN_PRESETS.iconThemes.find(theme => theme.name === '水彩');
+    assert(watercolor?.icons['keys.letter.w'] && watercolor?.icons['keys.letter.e'], 'missing bundled watercolor letters');
+    await upload('icon-theme-import-json-file', file({ name:'水彩键面像素验收', icons:{
+      'keys.letter.w':watercolor.icons['keys.letter.w'], 'keys.letter.e':watercolor.icons['keys.letter.e']
+    } }));
+    const letter = (main, displayText, weight) => ({type:'AlphabetKey', main, displayText, alt:'1', weight,
+      textColor:0xffe8e2d6 | 0, backgroundColor:0xff17181c | 0});
+    await upload('layout-import-file', file({default:[[letter('W','W E',0.5), letter('W','W',0.25), letter('E','E',0.25)]]}));
+    await input('layout-base-select','default');
+    if (byId('pt-split').checked) { byId('pt-split').click(); await pause(); }
+    const face = index => $(`#layout-preview [data-preview-row="0"][data-preview-key="${index}"] .layout-key-face`);
+    await until(() => [0,1,2].every(index => face(index)?.dataset.faceState === 'icon') && face(0).dataset.faceKind === 'pair', 'real watercolor W E did not render');
+    const [pair, left, right] = [0,1,2].map(index => face(index).querySelector('canvas'));
+    assert(pair.width === left.width + right.width && pair.height === left.height && pair.height === right.height, 'watercolor native letter cell dimensions');
+    const sample = canvas => canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    const pixels = sample(pair);
+    const counts = {ink:0, gray:0, pink:0, oldInk:0};
+    for (const [glyph, offset] of [[left,0],[right,left.width]]) {
+      const single = sample(glyph);
+      for (let row = 0; row < glyph.height; row++) for (let column = 0; column < glyph.width; column++) {
+        const from = (row * glyph.width + column) * 4, to = (row * pair.width + column + offset) * 4;
+        for (let channel = 0; channel < 4; channel++) assert(single[from + channel] === pixels[to + channel], 'watercolor pair differs from matching single glyph');
+        if (single[from + 3] !== 255) continue;
+        const rgb = (single[from] << 16) | (single[from + 1] << 8) | single[from + 2];
+        if (rgb === 0xe8e2d6) counts.ink++;
+        if (rgb === 0xcecece) counts.gray++;
+        if (rgb === 0xf5dfe4) counts.pink++;
+        if (rgb === 0x282627) counts.oldInk++;
+      }
+    }
+    assert(counts.ink > 0 && counts.gray > 0 && counts.pink > 0 && counts.oldInk === 0, `unexpected watercolor dark-key palette ${JSON.stringify(counts)}`);
+    return counts;
+  }
+
+  api.runWorkbenchUpdate = async function () {
+    const stages = [];
+    for (const [page, control] of [['theme', 'theme-export-json'], ['popup', 'popup-export-json'], ['icon-theme', 'icon-theme-export-zip'], ['symbols', 'sym-export-json'], ['layout', 'layout-download-json']]) {
+      await click(`#tabbtn-${page}`);
+      assert(byId(control).getClientRects().length > 0 && byId(control).closest('[role="tabpanel"]').id===`tab-${page}`, `file controls for ${page}`);
+      assert(!byId('editing-workspace').contains(byId(control)), 'file tools must not occupy the properties column');
+    }
+    stages.push('files remain in their five feature pages');
+    const watercolorInk = await verifyWatercolorKeyFacePixels();
+    const macro = code => ({macro:[{type:'tap',keys:[{fcitx:code}]}]});
+    const text = value => ({macro:[{type:'text',text:value}]});
+    const key = (row, column) => `#layout-preview [data-preview-row="${row}"][data-preview-key="${column}"]`;
+    const face = (row, column) => $(`${key(row,column)} .layout-key-face`);
+    const svg = (width,height,shapes) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${shapes}</svg>`;
+    const stripe = svg(32,32,'<rect x="8" y="4" width="12" height="24"/>');
+    await upload('icon-theme-import-json-file', file({name:'键面验收',icons:{
+      'keys.letter.w':stripe,'keys.letter.e':stripe,'keys.letter.x':stripe,'keys.letter.c':stripe,'keys.numpad.1':stripe,
+      'keys.custom.compact':svg(87,66.4,'<rect width="87" height="66.4"/>'),
+      'keys.custom.too-wide':svg(4096,32,'<rect width="4096" height="32"/>')
+    }}));
+    const directional = label => ({type:'MacroKey',label,tap:text(label),swipeUp:text(`up-${label[0]}`),swipeDown:text(`down-${label[0]}`),swipeUpLabel:`上${label}`,swipeDownLabel:`下${label}`});
+    await upload('layout-import-file',file({default:[[
+      {type:'AlphabetKey',main:'W',alt:'!',displayText:'W E'}, {type:'MacroKey',label:'X',displayText:'X C',tap:macro('X')},
+      {type:'MacroKey',label:'1',tap:macro('1')}, {type:'NumPadKey',label:'1',sym:'KP_1'}
+    ],[
+      {type:'MacroKey',label:'示例',iconSlot:'keys.custom.compact',tap:text('a')},
+      {type:'MacroKey',label:'备用',iconSlot:'keys.custom.too-wide',tap:text('b')}
+    ],[directional('Alpha'),directional('Beta')]]}));
+    await input('layout-base-select','default');
+    const original = JSON.stringify(layout());
+    await until(() => face(0,0)?.dataset.faceState === 'icon' && face(0,1)?.dataset.faceState === 'icon','two actual letter pairs');
+    for (const column of [0,1]) {
+      assert(face(0,column).dataset.faceKind==='pair','missing pair');
+      const canvas = face(0,column).querySelector('canvas');
+      const pixels = canvas.getContext('2d').getImageData(0,Math.floor(canvas.height/2),canvas.width,1).data;
+      let bands=0, occupied=false;
+      for(let offset=3;offset<pixels.length;offset+=4){const ink=pixels[offset]>64;if(ink&&!occupied) bands++;occupied=ink;}
+      assert(bands===2,`expected two separately drawn glyphs, found ${bands}`);
+    }
+    const digits = [2,3].map(index => $(key(0,index)));
+    assert(digits.every(node=>node.querySelector('.layout-key-icon')),'main and keypad digit icons');
+    const wide = byId('preview-wide-key-icons');
+    if(wide.checked) wide.click();
+    assert(!wide.checked,'compatibility default');
+    wide.click();
+    await until(()=>face(1,0)?.dataset.faceState==='icon' && face(1,1)?.dataset.faceState==='text','wide icon and narrow fallback');
+    const art=face(1,0).querySelector('canvas');
+    assert(Math.abs(art.width - art.height*87/66.4)<=1.1,'fractional wide artwork lost its natural height');
+    assert(face(1,1).querySelector('.layout-key-face-fallback').textContent.includes('备用'),'missing full fallback');
+    const surface=byId('layout-preview');
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for(const mode of ['spread','key-only','none']) {
+      await input('preview-ripple-mode',mode);
+      const target=$(key(0,0));
+      const bounds=target.getBoundingClientRect();
+      const options={bubbles:true,pointerId:17,pointerType:'touch',button:0,clientX:bounds.left+bounds.width/2,clientY:bounds.top+bounds.height/2};
+      target.dispatchEvent(new PointerEvent('pointerdown',options));
+      await until(()=>target.classList.contains('pressed'),'press feedback');
+      assert(surface.dataset.rippleMode===mode,'mode did not update on the preview');
+      assert(Boolean(target.querySelector('.preview-ripple-local'))===(mode!=='none' && !reduced),`key ripple ${mode}`);
+      assert(Boolean(surface.querySelector('.preview-ripple-board .preview-ripple-spread'))===(mode==='spread' && !reduced),`board ripple ${mode}`);
+      target.dispatchEvent(new PointerEvent('pointercancel',options));
+      assert(!surface.querySelector('.pressed, .preview-ripple-local, .preview-ripple-spread'),`cancel failed in ${mode}`);
+    }
+    assert(JSON.stringify(layout())===original,'preview controls must not modify the layout');
+    stages.push('two SVG pairs, two digit paths, explicit fractional wide SVG and full fallback');
+    await click(key(2,0));await click('#inspector-swipe-menu');await click('#layout-swipe-menu-swap');
+    assert(JSON.stringify(layout())===original,'key swap committed before Apply');
+    await click('#inspector-apply');
+    assert(layout().default[2][0].swipeDownLabel==='上Alpha' && layout().default[2][0].swipeDown.macro[0].text==='up-A','single swap');
+    const afterSingle=JSON.stringify(layout());
+    await click('#layout-rows .layout-row-editor:nth-child(3) .row-swipe-menu');await click('#layout-swipe-menu-swap');
+    assert(layout().default[2][0].swipeDownLabel==='下Alpha' && layout().default[2][1].swipeUpLabel==='下Beta','row swap');
+    await click('#top-undo');assert(JSON.stringify(layout())===afterSingle,'one undo restores just the row');
+    await click(key(2,0));
+    if(!byId('inspector-more').open) await click('#inspector-more > summary');
+    await click('#inspector-advanced');
+    await until(()=>byId('layout-key-dialog').open,'open full key editor');
+    assert(byId('layout-key-group-up-label').value==='下Alpha' && byId('layout-key-group-up-summary').textContent.includes('down-A'),'upper group');
+    assert(byId('layout-key-group-down-label').value==='上Alpha' && byId('layout-key-group-down-summary').textContent.includes('up-A'),'lower group');
+    await click('#layout-key-cancel');
+    stages.push('key draft, row undo and both gesture groups');
+    return {pass:stages,errors:api.errors,watercolorInk};
+  };
   api.runAssets = async function () {
     await click('#tabbtn-theme');
     const promptBefore = window.prompt; window.prompt = () => 'Browser crop fixture';

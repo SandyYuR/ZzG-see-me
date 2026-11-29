@@ -2,28 +2,29 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
   <title>中州鹅 - Rime 键盘可视化编辑器</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2026112104">
-  <link rel="stylesheet" href="./style.css?v=2026112107">
-  <link rel="stylesheet" href="./workspace.css?v=2026112102">
+  <link rel="stylesheet" href="./style.css?v=2026112902">
+  <link rel="stylesheet" href="./workspace.css?v=2026112902">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-main">
       <div class="topbar-title">
         <h1>中州鹅</h1>
-        <h2>适用于 <a href="https://github.com/SandyYuR/Zhongzhou-Goose" target="_blank" rel="noopener noreferrer">中州鹅输入法</a> 的可视化编辑器</h2>
+        <span class="workbench-subtitle">键盘编辑器</span>
       </div>
       <div class="topbar-actions">
-        <div class="site-theme-group" role="group" aria-label="界面配色">
+        <button type="button" id="top-undo" class="mini-button history-button" aria-label="撤销" title="撤销（Ctrl+Z）" disabled>↶</button>
+        <button type="button" id="top-redo" class="mini-button history-button" aria-label="重做" title="重做（Ctrl+Y）" disabled>↷</button>
+        <details class="site-options"><summary aria-label="更多：界面配色与帮助" title="界面配色与帮助">⋯</summary>
+          <div class="site-options-panel"><strong>网页配色</strong><div class="site-theme-group" role="group" aria-label="界面配色">
           <button type="button" class="mini-button site-theme-btn" data-site-theme="auto" title="跟随系统亮暗">◐ 自动</button>
           <button type="button" class="mini-button site-theme-btn" data-site-theme="light" title="亮色界面">☀ 亮色</button>
           <button type="button" class="mini-button site-theme-btn" data-site-theme="dark" title="暗色界面">☾ 暗色</button>
-        </div>
-        <span class="topbar-sep" aria-hidden="true"></span>
-        <button type="button" id="top-undo" class="mini-button" title="撤销 (Ctrl+Z)" disabled>↶ 撤销</button>
-        <button type="button" id="top-redo" class="mini-button" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
+          </div><a href="https://sandyyur.github.io/Zhongzhou-Goose/features/online-editor" target="_blank" rel="noopener noreferrer">在线编辑器使用手册 ↗</a></div>
+        </details>
       </div>
       <div id="draft-save-status" class="status draft-save-status" role="status"></div>
     </div>
@@ -33,11 +34,9 @@
     <div id="editing-workspace" class="editing-workspace has-inspector">
     <div id="shared-preview-host">
     <details class="keyboard-preview-panel" open>
-      <summary>布局预览</summary>
-      <div id="preview-layout-tabs" class="preview-layout-tabs" role="group" aria-label="预览布局"></div>
-      <p class="canvas-help">点预览按键进入属性窗；点下方排列区按键打开完整编辑。</p>
-      <details class="preview-settings" id="preview-simulation">
-        <summary>状态模拟 <span>仅预览</span></summary>
+      <summary>键盘预览</summary>
+      <details class="preview-settings" id="preview-simulation" name="keyboard-preview-options">
+        <summary aria-label="状态模拟（仅预览）">状态</summary>
         <div class="preview-toolbar">
         <label>屏幕方向 <select id="pt-orientation" aria-label="预览屏幕方向"><option value="auto">自动（分体横屏）</option><option value="portrait">竖屏</option><option value="landscape">横屏</option></select></label>
         <label id="pt-symbol-style-cell" hidden>符号面板 <select id="pt-symbol-style" aria-label="符号面板预览样式"><option value="sidebar">侧栏分组</option><option value="bottom">底栏分组</option></select></label>
@@ -49,8 +48,8 @@
         <label title="在默认工具栏按钮组末尾追加一个按钮，用于预览 split_keyboard 等非默认槽位；不修改布局"><select id="pt-kb-toolbar-extra"></select> 额外按钮</label>
         </div>
       </details>
-      <details class="preview-settings" id="preview-appearance">
-        <summary>预览外观 <span>尺寸与显示</span></summary>
+      <details class="preview-settings" id="preview-appearance" name="keyboard-preview-options">
+        <summary aria-label="预览外观">外观</summary>
       <div class="preview-toolbar" id="preview-toolbar">
         <span class="pt-cell"><label for="pt-height">高度%</label><input id="pt-height" class="num-input" type="number" min="10" max="90" step="1" placeholder="默认"></span>
         <span class="pt-cell"><label for="pt-corner">圆角</label><input id="pt-corner" class="num-input" type="number" min="0" max="32" step="1"><span class="pt-unit">dp</span></span>
@@ -61,8 +60,8 @@
         <label><input type="checkbox" id="pt-stroke"> 边框描边</label>
         <label title="仅显示编辑器的操作圆点；不改变主字符和输入法副标签"><input type="checkbox" id="pt-hints"> 操作提示圆点</label>
         <label><input type="checkbox" id="pt-gboard-style"> Gboard 风格按钮</label>
-        <span class="preview-toolbar-sep" aria-hidden="true"></span>
-        <span class="preview-toolbar-sep" aria-hidden="true"></span>
+        <label title="仅用于网页预览；布局显式指定的横向 SVG 放不下时显示完整标签"><input type="checkbox" id="preview-wide-key-icons"> 宽图标使用可用键宽</label>
+        <label>按键水波纹 <select id="preview-ripple-mode"><option value="none">无</option><option value="spread">扩散水波纹</option><option value="key-only">按键内水波纹</option></select></label>
         <label id="pt-split-gap-cell" title="预览分体键盘时的中缝宽度（app：split_keyboard_gap_percent）"><input type="checkbox" id="pt-align-halves" checked> 中缝对齐</label>
         <span class="pt-cell"><label for="pt-split-gap">中缝</label><input id="pt-split-gap" class="num-input" type="number" min="5" max="60" step="1"><span class="pt-unit">%</span></span>
       </div>
@@ -71,16 +70,6 @@
         <label><input type="checkbox" id="pt-alt-on-side"> 副标签显示在侧边</label>
         <label>副标签侧边位置 <select id="pt-alt-side" disabled><option value="right">右侧</option><option value="left">左侧</option></select></label>
         <label><input type="checkbox" id="pt-show-alt" checked> 显示按键副标签</label>
-      </div>
-      </details>
-      <div class="preview-shell">
-        <div id="theme-preview-extra-left" class="theme-preview-extra-side"></div>
-        <div class="preview-center">
-          <div id="layout-preview" class="layout-preview"></div>
-          <div id="layout-preview-meta" class="status"></div>
-          <div id="symbol-preview-notes" class="sym-pv-notes" hidden></div>
-        </div>
-        <div id="theme-preview-extra-right" class="theme-preview-extra-side"></div>
       </div>
       <details class="preview-legend-details"><summary>按键提示图例</summary>
       <div id="preview-hint-legend" class="preview-hint-legend" aria-label="按键提示图例">
@@ -95,24 +84,36 @@
         <summary>主题预览色块</summary>
         <div id="theme-preview-extra-mobile" class="theme-preview-extra-mobile"></div>
       </details>
+      </details>
+      <div id="preview-layout-tabs" class="preview-layout-tabs" role="group" aria-label="预览布局"></div>
+      <p class="canvas-help" id="preview-canvas-help">点预览按键进入属性窗；点下方排列区按键打开完整编辑。</p>
+      <div class="preview-shell">
+        <div id="theme-preview-extra-left" class="theme-preview-extra-side"></div>
+        <div class="preview-center">
+          <div id="layout-preview" class="layout-preview" aria-describedby="preview-canvas-help"></div>
+          <div id="layout-preview-meta" class="status"></div>
+          <div id="symbol-preview-notes" class="sym-pv-notes" hidden></div>
+        </div>
+        <div id="theme-preview-extra-right" class="theme-preview-extra-side"></div>
+      </div>
     </details>
-
+    <div class="tabs" role="tablist" aria-label="编辑器功能" data-tab-nav>
+      <button type="button" class="tab active" role="tab" id="tabbtn-layout" data-tab-target="tab-layout" aria-controls="tab-layout" aria-selected="true" tabindex="0">布局编辑</button>
+      <button type="button" class="tab" role="tab" id="tabbtn-theme" data-tab-target="tab-theme" aria-controls="tab-theme" aria-selected="false" tabindex="-1">主题编辑</button>
+      <button type="button" class="tab" role="tab" id="tabbtn-popup" data-tab-target="tab-popup" aria-controls="tab-popup" aria-selected="false" tabindex="-1">弹出字符</button>
+      <button type="button" class="tab" role="tab" id="tabbtn-icon-theme" data-tab-target="tab-icon-theme" aria-controls="tab-icon-theme" aria-selected="false" tabindex="-1">图标主题</button>
+      <button type="button" class="tab" role="tab" id="tabbtn-symbols" data-tab-target="tab-symbols" aria-controls="tab-symbols" aria-selected="false" tabindex="-1">符号面板</button>
+    </div>
     </div>
 
     <aside class="key-inspector is-empty" id="key-inspector" aria-label="按键属性">
       <div class="inspector-heading"><h3>按键属性</h3><button type="button" id="inspector-close" class="mini-button" aria-label="关闭属性窗">×</button></div>
       <div id="inspector-empty" class="inspector-empty">
         <p>点击预览中的按键开始编辑。</p>
-        <div class="inspector-empty-section">▸ 基本属性</div>
-        <div class="inspector-empty-section">▸ 显示与尺寸</div>
-        <div class="inspector-empty-section">▸ 更多属性</div>
-        <div class="inspector-empty-section">▸ 调整位置</div>
       </div>
       <form id="inspector-form" hidden>
-        <div class="inspector-context"><strong id="inspector-key-name"></strong><span id="inspector-key-position"></span><div class="inspector-navigation"><button type="button" id="inspector-prev" class="mini-button">← 上一键</button><button type="button" id="inspector-next" class="mini-button">下一键 →</button></div></div>
-        <div class="inspector-sample"><div id="inspector-key-face" class="inspector-key-face"></div><span>当前按键 · 草稿预览</span></div>
-        <div id="inspector-status" class="status inspector-draft-status" role="status" aria-live="polite"></div>
         <div class="inspector-body">
+        <div class="inspector-context"><strong id="inspector-key-name"></strong><span id="inspector-key-position"></span><div class="inspector-navigation"><button type="button" id="inspector-prev" class="mini-button">← 上一键</button><button type="button" id="inspector-next" class="mini-button">下一键 →</button><button type="button" id="inspector-swipe-menu" class="mini-button" aria-label="按键操作" aria-haspopup="dialog" aria-controls="layout-swipe-menu">⋯</button></div></div>
           <details class="card" open id="inspector-basic"><summary>基本属性</summary><p id="inspector-type" class="inspector-type"></p><div class="inspector-fields">
             <label>主字符<input id="inspector-main" type="text" autocomplete="off"></label>
             <label>副字符<input id="inspector-alt" type="text" autocomplete="off"></label>
@@ -124,44 +125,35 @@
             <label>宽度权重<input id="inspector-weight" type="number" min="0" max="1" step="any" placeholder="自动"></label>
             <label>行高 %<input id="inspector-row-height" type="number" min="1" max="100" step="any" placeholder="自动"></label>
           </div><p class="inspector-note">留空使用默认值。修改先显示在预览中，点击应用后写入布局。</p></details>
-          <details class="card" id="inspector-more" open><summary>更多属性</summary><p class="inspector-note">按键类型、划动事件、宏、颜色与合成态</p><button type="button" id="inspector-advanced">打开完整编辑…</button></details>
+          <details class="card" id="inspector-more"><summary>完整编辑</summary><p class="inspector-note">按键类型、滑动事件、宏、颜色与合成态</p><button type="button" id="inspector-advanced">打开完整编辑…</button></details>
           <details class="card" id="inspector-position"><summary>调整位置</summary><div class="inspector-move"><button type="button" id="inspector-left">← 左移</button><button type="button" id="inspector-right">右移 →</button></div><p class="inspector-note">移动随应用一起保存，也可取消。</p><div class="inspector-key-actions"><button type="button" id="inspector-duplicate">复制按键</button><button type="button" id="inspector-delete" class="danger">删除按键</button></div></details>
         </div>
+        <div id="inspector-status" class="status inspector-draft-status" role="status" aria-live="polite"></div>
         <div class="inspector-actions"><button type="button" id="inspector-revert">取消</button><button type="submit" id="inspector-apply" class="primary">应用</button></div>
       </form>
     </aside>
     </div>
 
-    <div class="tabs" role="tablist" aria-label="编辑器功能" data-tab-nav>
-      <button type="button" class="tab active" role="tab" id="tabbtn-layout" data-tab-target="tab-layout" aria-controls="tab-layout" aria-selected="true" tabindex="0">布局编辑</button>
-      <button type="button" class="tab" role="tab" id="tabbtn-theme" data-tab-target="tab-theme" aria-controls="tab-theme" aria-selected="false" tabindex="-1">主题编辑</button>
-      <button type="button" class="tab" role="tab" id="tabbtn-popup" data-tab-target="tab-popup" aria-controls="tab-popup" aria-selected="false" tabindex="-1">弹出字符</button>
-      <button type="button" class="tab" role="tab" id="tabbtn-icon-theme" data-tab-target="tab-icon-theme" aria-controls="tab-icon-theme" aria-selected="false" tabindex="-1">图标主题</button>
-      <button type="button" class="tab" role="tab" id="tabbtn-symbols" data-tab-target="tab-symbols" aria-controls="tab-symbols" aria-selected="false" tabindex="-1">符号面板</button>
-    </div>
-
     <section class="panel active" id="tab-layout" role="tabpanel" aria-labelledby="tabbtn-layout" tabindex="0">
       <details class="card workspace-file-card" id="layout-file-card" open>
-        <summary>布局与文件操作 <span id="workspace-layout-count" class="summary-hint"></span></summary>
-      <div class="workspace-commandbar">
-        <div class="workspace-selectors">
-          <div class="spinner-strip">
-            <label class="selector-field">布局<select id="layout-base-select" aria-label="布局"></select></label>
-            <label class="selector-field">子布局<select id="layout-submode-select" aria-label="子布局"></select></label>
-            <button id="layout-add-layout" class="icon-button" title="新建或复制布局">＋ 新建</button>
-            <button id="layout-delete-layout" class="icon-button danger" title="删除当前布局">🗑</button>
+        <summary>布局文件 <span id="workspace-layout-count" class="summary-hint"></span></summary>
+        <div class="workspace-commandbar">
+          <div class="workspace-selectors">
+            <div class="spinner-strip">
+              <label class="selector-field">布局<select id="layout-base-select" aria-label="布局"></select></label>
+              <label class="selector-field">子布局<select id="layout-submode-select" aria-label="子布局"></select></label>
+              <button id="layout-add-layout" class="icon-button" title="新建或复制布局">＋ 新建</button>
+              <button id="layout-delete-layout" class="icon-button danger" aria-label="删除当前布局" title="删除当前布局">🗑</button>
+            </div>
+            <label id="layout-split-mode-row"><input type="checkbox" id="layout-split-mode" title="首次启用会复制普通排列，之后可以单独调整分体布局"> 编辑分体排列</label>
           </div>
-          <div class="form-row form-inline" id="layout-split-mode-row">
-            <label><input type="checkbox" id="layout-split-mode" title="首次启用会复制普通排列，之后可以单独调整分体布局"> 编辑分体排列</label>
+          <div class="workspace-file-actions">
+            <label class="file-button">导入 JSON<input id="layout-import-file" type="file" accept="application/json,.json"></label>
+            <button id="layout-download-json" class="primary">导出 JSON</button>
+            <button type="button" id="workspace-json-toggle" aria-controls="layout-json-card" aria-expanded="false">{ } JSON</button>
           </div>
         </div>
-        <div class="workspace-file-actions">
-          <button id="layout-download-json" class="primary">导出 JSON</button>
-          <label class="file-button">导入 JSON<input id="layout-import-file" type="file" accept="application/json,.json"></label>
-          <button type="button" id="workspace-json-toggle" aria-controls="layout-json-card" aria-expanded="true">{ } JSON</button>
-        </div>
-      </div>
-      <div id="workspace-feedback" class="status workspace-feedback" role="status" aria-live="polite"></div>
+        <div id="workspace-feedback" class="status workspace-feedback" role="status" aria-live="polite"></div>
       </details>
       <div class="layout-workbench layout-studio">
         <div class="card layout-main-column-card" id="layout-main-column-card">
@@ -173,7 +165,7 @@
               </div>
             </details>
 
-            <details class="card" id="layout-settings-card" open>
+            <details class="card" id="layout-settings-card">
               <summary>布局设置与管理</summary>
               <div class="toolbar details-toolbar">
                 <button id="layout-rename-layout">重命名布局</button>
@@ -197,7 +189,7 @@
               </div>
             </details>
 
-            <details class="card" id="layout-connection-card" open>
+            <details class="card" id="layout-connection-card">
               <summary>连接输入法与二维码分享</summary>
               <div>
                 <div class="form-row form-inline">
@@ -216,13 +208,14 @@
                   <button id="layout-import-qr-image">导入二维码</button>
                   <input id="layout-import-qr-image-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
                 </div>
+                <div id="layout-ime-feedback" class="status" role="status" aria-live="polite"></div>
                 <div id="layout-qr-meta" class="status"></div>
               </div>
             </details>
           </div>
         </div>
 
-        <details class="card json-card" id="layout-json-card" open>
+        <details class="card json-card" id="layout-json-card">
           <summary>布局 JSON <span class="summary-hint">高级编辑 · 应用后写入布局</span></summary>
           <div class="json-card-body">
             <div id="layout-json-issues" class="json-issues"></div>
@@ -248,7 +241,7 @@
           <div class="toolbar details-toolbar">
             <button id="theme-ime-load" type="button">从 IME 读取</button>
             <button id="theme-ime-save" class="primary" type="button" title="把当前主题写入输入法">保存到 IME</button>
-            <button id="theme-export-json" type="button">导出JSON</button>
+            <button id="theme-export-json" type="button">导出 JSON</button>
             <button id="theme-share-current" type="button">分享主题</button>
             <button id="theme-import-shared" type="button">导入主题</button>
             <button id="theme-create-from-current" type="button">复制主题</button>
@@ -362,7 +355,7 @@
           <div id="theme-editor-status" class="status"></div>
         </details>
 
-        <details class="card json-card" id="theme-json-card" open>
+        <details class="card json-card" id="theme-json-card">
           <summary>主题 JSON</summary>
           <div class="json-card-body">
             <div id="theme-json-issues" class="json-issues"></div>
@@ -399,7 +392,7 @@
           <div id="popup-entry-list" class="popup-entry-list"></div>
         </details>
 
-        <details class="card json-card" id="popup-json-card" open>
+        <details class="card json-card" id="popup-json-card">
           <summary>弹出字符 JSON</summary>
           <div class="json-card-body">
             <div id="popup-json-issues" class="json-issues"></div>
@@ -424,11 +417,11 @@
             <button id="icon-theme-ime-load" type="button">从 IME 读取</button>
             <button id="icon-theme-ime-save" class="primary" type="button" title="把当前图标主题写入输入法">保存到 IME</button>
             <button id="icon-theme-create-new" type="button">新建主题</button>
+            <button id="icon-theme-generate-qr" type="button">生成二维码</button>
             <button id="icon-theme-export-json" type="button">导出 JSON</button>
             <button id="icon-theme-export-zip" type="button">导出 ZIP</button>
             <button id="icon-theme-import-json" type="button">导入 JSON</button>
             <button id="icon-theme-import-shared" type="button">导入主题</button>
-            <button id="icon-theme-generate-qr" type="button">生成二维码</button>
             <button id="icon-theme-import-qr-image" type="button">导入二维码</button>
             <button id="icon-theme-rename" type="button">改名</button>
             <button id="icon-theme-delete" class="danger" type="button" title="删除当前选中的图标主题,需确认">删除当前图标主题</button>
@@ -450,7 +443,7 @@
           <div id="icon-theme-slots" class="icon-theme-slots"></div>
         </details>
 
-        <details class="card json-card" id="icon-theme-json-card" open>
+        <details class="card json-card" id="icon-theme-json-card">
           <summary>图标主题 JSON</summary>
           <div class="json-card-body">
             <div id="icon-theme-json-issues" class="json-issues"></div>
@@ -499,7 +492,7 @@
           <div id="symbol-panel-status" class="status"></div>
         </details>
 
-        <details class="card json-card" id="sym-json-card" open>
+        <details class="card json-card" id="sym-json-card">
           <summary>符号面板 JSON</summary>
           <div class="json-card-body">
             <div id="sym-json-issues" class="json-issues"></div>
@@ -550,6 +543,19 @@
     </div>
     <button type="button" id="float-top" class="float-bottom-right" hidden title="回到页面顶部">↑ 顶部</button>
   </div>
+
+  <dialog id="layout-swipe-menu" class="editor-dialog sub-dialog swipe-actions-dialog" aria-labelledby="layout-swipe-menu-title">
+    <div class="editor-form">
+      <h3 id="layout-swipe-menu-title">按键操作</h3>
+      <label id="layout-swipe-menu-origin-row" class="form-row" hidden>旧单槽划动原来对应的方向
+        <select id="layout-swipe-menu-origin"><option value="">请选择</option><option value="up">上滑</option><option value="down">下滑</option></select>
+        <small>网页无法读取输入法的符号划动方向。仅对没有方向线索的旧字段使用此选择。</small>
+      </label>
+      <button type="button" id="layout-swipe-menu-swap">互换上下滑动作与副标签</button>
+      <p id="layout-swipe-menu-status" class="status" role="status"></p>
+      <button type="button" id="layout-swipe-menu-close">关闭</button>
+    </div>
+  </dialog>
 
   <dialog id="layout-row-settings-dialog" class="editor-dialog sub-dialog" aria-labelledby="layout-row-settings-title">
     <form method="dialog" class="editor-form">
@@ -605,6 +611,7 @@
     <form method="dialog" class="editor-form">
       <div class="dialog-titlebar">
         <h3 id="layout-key-dialog-title">编辑按键</h3>
+        <button type="button" id="layout-key-swipe-menu" class="mini-button" aria-label="按键操作" aria-haspopup="dialog" aria-controls="layout-swipe-menu">⋯</button>
       </div>
       <div class="form-row">
         <label>按键类型</label>
@@ -660,6 +667,19 @@
         <div id="layout-key-icon-slot-preview" class="icon-slot-inline-preview"></div>
       </div>
       <datalist id="layout-key-icon-slot-options"></datalist>
+      <div id="layout-key-macro-directions" class="macro-direction-groups" hidden>
+        <label id="layout-key-group-origin-row" class="form-row" hidden>旧单槽划动原来对应的方向
+          <select id="layout-key-group-origin"><option value="">先确认原方向再编辑</option><option value="up">上滑</option><option value="down">下滑</option></select>
+        </label>
+        <fieldset><legend>上滑</legend>
+          <label for="layout-key-group-up-label">上滑副标签</label><input id="layout-key-group-up-label" type="text" autocomplete="off">
+          <div class="macro-direction-action"><span>动作</span><output id="layout-key-group-up-summary"></output><button type="button" id="layout-key-group-up-edit" aria-label="编辑上滑动作">编辑…</button></div>
+        </fieldset>
+        <fieldset><legend>下滑</legend>
+          <label for="layout-key-group-down-label">下滑副标签</label><input id="layout-key-group-down-label" type="text" autocomplete="off">
+          <div class="macro-direction-action"><span>动作</span><output id="layout-key-group-down-summary"></output><button type="button" id="layout-key-group-down-edit" aria-label="编辑下滑动作">编辑…</button></div>
+        </fieldset>
+      </div>
       <div class="stack-actions">
         <button type="button" id="layout-key-open-display-text">显示文本…</button>
         <button type="button" id="layout-key-open-labels">标签…</button>
@@ -1019,7 +1039,7 @@
   <script src="./js/qr-import.js?v=2026103101"></script>
   <script src="./js/json-lint.js?v=20261007090000"></script>
   <script src="./js/jscolor/jscolor.js?v=20260520113600"></script>
-  <script src="./js/key-editor-bindings.js?v=20261013010000"></script>
+  <script src="./js/key-editor-bindings.js?v=2026112902"></script>
   <script src="./js/draft-assets.js?v=20261013010000"></script>
   <script src="./js/builtin-presets.js?v=2026112901"></script>
   <script src="./js/symbol-data.js?v=20261014223000"></script>
@@ -1027,7 +1047,8 @@
   <script src="./js/symbol-preview.js?v=2026112102"></script>
   <script src="./js/random-theme.js?v=20261015050000"></script>
   <script src="./js/toolbar-preview.js?v=20261023000000"></script>
-  <script src="./js/layout-workspace.js?v=2026112102"></script>
-  <script src="./js/app.js?v=2026112107"></script>
+  <script src="./js/preview-ripple.js?v=2026112902"></script>
+  <script src="./js/layout-workspace.js?v=2026112902"></script>
+  <script src="./js/app.js?v=2026112902"></script>
 </body>
 </html>

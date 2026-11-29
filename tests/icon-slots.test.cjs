@@ -51,6 +51,19 @@ test('显式槽位优先于自动推断，未知显式值原样保留', () => {
   assert.equal(api.effectiveIconSlotOf({ type: 'AlphabetKey', main: 'q', iconSlot: 'custom.unknown' }), 'custom.unknown');
 });
 
+test('水彩语言键和空格键识别 svg: 包装，不显示前缀也不改主题原文', () => {
+  const { api } = loadApp();
+  const theme = api.currentIconThemeEntry();
+  const wrapped = 'svg:<!-- editor --><svg viewBox="0 0 24 24"><rect width="24" height="24" fill="#ff9933"/></svg>';
+  for (const [type, slot] of [['LanguageKey', 'keys.language'], ['MiniSpaceKey', 'keys.space']]) {
+    theme.icons[slot] = wrapped;
+    const output = api.keyIconPreviewHtml({ type });
+    assert.match(output, /<img[^>]+src="data:image\/svg\+xml/);
+    assert.doesNotMatch(output, /layout-key-icon-text|svg%3A/);
+    assert.equal(theme.icons[slot], wrapped);
+  }
+});
+
 test('预览按当前图标主题渲染 mask / img / 文本', () => {
   const { api } = loadApp();
   const theme = api.currentIconThemeEntry();

@@ -22,7 +22,7 @@
     const contextKey = () => JSON.stringify([state.selectedBase, state.selectedSubmode, !!state.editingSplit]);
     const sessionKey = s => `${s.context}:${s.row}:${s.index}`;
     const valid = s => s && s.context === contextKey() && s.source === JSON.stringify(getRows());
-    const dirty = () => !!session && (session.destination !== session.index || Object.keys(session.values).length > 0);
+    const dirty = () => !!session && (!!session.swipeDraft || session.destination !== session.index || Object.keys(session.values).length > 0);
     const status = (text, error = false) => {
       el("inspector-status").textContent = text;
       el("inspector-status").className = `status inspector-draft-status${error ? " err" : ""}`;
@@ -41,7 +41,7 @@
     }
 
     function draftKey() {
-      const key = clone(session.original);
+      const key = clone(session.swipeDraft || session.original);
       for (const [prop, value] of Object.entries(session.values)) {
         if (!value.trim()) delete key[prop];
         else key[prop] = prop === "weight" || prop === "rowHeightPercent" ? Number(value) : value;
@@ -60,16 +60,6 @@
         node.classList.toggle("workspace-selected", !!on);
         node.setAttribute("aria-pressed", String(!!on));
       });
-      if (session) {
-        const rendered = document.querySelector(`#layout-preview [data-preview-row="${session.row}"][data-preview-key="${session.index}"]`);
-        const sample = el("inspector-key-face");
-        if (rendered) {
-          sample.innerHTML = rendered.querySelector(".layout-key-main, .text-editor-key-label")?.innerHTML || "";
-          const colors = getComputedStyle(rendered);
-          sample.style.background = colors.backgroundColor;
-          sample.style.color = colors.color;
-        } else sample.textContent = editorKeyLabel(draftKey());
-      }
     }
 
     function renderTabs() {
@@ -136,19 +126,26 @@
       if (!form.reportValidity()) return false;
       try {
         const key = draftKey();
-        normalizeRowHeightKey(key);
-        normalizeDraftForSaveByAppRules(key);
+        if (!session.swipeDraft || Object.keys(session.values).length) {
+          normalizeRowHeightKey(key);
+          normalizeDraftForSaveByAppRules(key);
+        }
         const row = getRows()[session.row];
-        const splitDisabled = row[0]?.splitRowDisabled === true;
-        row.splice(session.index, 1);
-        row.splice(session.destination, 0, key);
-        setSplitRowDisabled(row, splitDisabled);
+        if (session.index === session.destination) row[session.index] = key;
+        else {
+          const splitDisabled = row[0]?.splitRowDisabled === true;
+          row.splice(session.index, 1);
+          row.splice(session.destination, 0, key);
+          setSplitRowDisabled(row, splitDisabled);
+        }
         delete drafts[sessionKey(session)];
         session.index = session.destination;
         session.original = clone(key);
         session.values = {};
         session.source = JSON.stringify(getRows());
-        sync();
+        const preserve = !!session.swipeDraft;
+        delete session.swipeDraft;
+        sync(!preserve);
         persist();
         return true;
       } catch (error) { status(error.message, true); return false; }
@@ -157,6 +154,7 @@
     function revert() {
       if (!session) return;
       delete drafts[sessionKey(session)];
+      delete session.swipeDraft;
       session.values = {};
       session.destination = session.index;
       refresh();
@@ -186,6 +184,18 @@
       next?.(true);
     });
 
+    function revealPreviewKey() {
+      if (!session || !window.matchMedia("(max-width:980px)").matches) return;
+      const panel = previewHost.querySelector(".keyboard-preview-panel");
+      if (!panel.open || panel.scrollHeight <= panel.clientHeight) return;
+      const face = panel.querySelector(`[data-preview-row="${session.row}"][data-preview-key="${session.index}"]`);
+      if (!face) return;
+      const bounds = face.getBoundingClientRect();
+      const visible = panel.getBoundingClientRect();
+      if (bounds.top < visible.top) panel.scrollTop += bounds.top - visible.top - 2;
+      else if (bounds.bottom > visible.bottom) panel.scrollTop += bounds.bottom - visible.bottom + 2;
+    }
+
     function select(row, index) {
       if (session?.row === row && session.index === index && valid(session)) return true;
       // A preview selection addresses the original key even while it is moved in a draft.
@@ -208,9 +218,11 @@
       const selected = session;
       requestAnimationFrame(() => {
         if (session !== selected || inspector.hidden) return;
+        revealPreviewKey();
         const input = Array.from(form.querySelectorAll("input:not(:disabled)"))
           .find(node => !node.closest("label")?.hidden);
-        (input || el("inspector-close")).focus({ preventScroll: true });
+        const target = window.matchMedia("(pointer: coarse)").matches ? el("inspector-close") : input;
+        (target || el("inspector-close")).focus({ preventScroll: true });
       });
       return true;
     }
@@ -267,6 +279,15 @@
     el("inspector-next").addEventListener("click", () => navigate(1));
     el("inspector-left").addEventListener("click", () => move(-1));
     el("inspector-right").addEventListener("click", () => move(1));
+    el("inspector-swipe-menu").addEventListener("click", () => {
+      if (!valid(session)) return;
+      const current = session;
+      deps.showSwipeMenu("按键操作", () => session === current && valid(current) ? [current.swipeDraft || current.original] : null, ([key]) => {
+        if (deps.equalLayoutValue(key, current.original)) delete current.swipeDraft;
+        else current.swipeDraft = key;
+        refresh(); renderPreview(); persist();
+      }, "互换结果先留在按键草稿；点应用后才写入本地布局。");
+    });
     const advanced = () => {
       if (!session || !guard(advanced)) return;
       const { row, index } = session;
@@ -342,6 +363,7 @@
     // Do not start a drag behind the draft-resolution dialog; retry after resolving it.
     el("layout-rows").addEventListener("pointerdown", event => {
       if (!dirty() || event.button !== 0) return;
+      if (event.target.closest(".row-swipe-menu")) return;
       guard(() => {});
       event.preventDefault(); event.stopImmediatePropagation();
     }, true);
@@ -387,18 +409,57 @@
       } catch (_) {}
       restored = true;
       refresh(); renderPreview();
+      if (session) requestAnimationFrame(revealPreviewKey);
     }
     window.addEventListener("pagehide", persist);
     document.addEventListener("visibilitychange", () => { if (document.hidden) persist(); });
     new MutationObserver(highlight).observe(el("layout-preview"), { childList: true });
+    const workspace = el("editing-workspace");
+    const previewHost = el("shared-preview-host");
+    const propertyList = inspector.querySelector(".inspector-body");
     let inspectorMeasureFrame = null;
-    new ResizeObserver(() => {
+    function measureWorkspace() {
       if (inspectorMeasureFrame !== null) return;
       inspectorMeasureFrame = requestAnimationFrame(() => {
         inspectorMeasureFrame = null;
-        inspector.style.setProperty("--inspector-height", `${Math.max(380, Math.round(el("shared-preview-host").getBoundingClientRect().height))}px`);
+        const previewHeight = Math.ceil(previewHost.getBoundingClientRect().height);
+        const viewport = window.visualViewport;
+        workspace.style.setProperty("--workspace-preview", `${previewHeight}px`);
+        workspace.style.setProperty("--workspace-inset", `${Math.max(0, Math.ceil(workspace.getBoundingClientRect().top - (viewport?.offsetTop || 0)))}px`);
+        workspace.style.setProperty("--workspace-viewport", `${Math.floor(viewport?.height || window.innerHeight)}px`);
+        inspector.style.setProperty("--inspector-height", `${Math.max(300, previewHeight)}px`);
       });
-    }).observe(el("shared-preview-host"));
+    }
+    const workspaceObserver = new ResizeObserver(measureWorkspace);
+    workspaceObserver.observe(previewHost);
+    window.addEventListener("scroll", () => {
+      if (session && window.matchMedia("(max-width:980px)").matches) measureWorkspace();
+    }, { passive: true });
+    window.addEventListener("resize", measureWorkspace);
+    window.visualViewport?.addEventListener("resize", measureWorkspace);
+
+    let previousListScroll = 0;
+    let touchingList = false;
+    let headerReturn = null;
+    function scrollHeader(direction) {
+      if (!session || !window.matchMedia("(max-width:980px)").matches || !direction) return;
+      const top = workspace.getBoundingClientRect().top;
+      if (direction > 0 && top > 1 && top <= workspace.offsetTop + 1 && propertyList.scrollHeight > propertyList.clientHeight) {
+        headerReturn = window.scrollY;
+        window.scrollBy({ top, behavior: "instant" });
+      } else if (direction < 0 && headerReturn !== null && Math.abs(top) <= 2) {
+        window.scrollTo({ top: headerReturn, behavior: "instant" });
+        headerReturn = null;
+      }
+    }
+    propertyList.addEventListener("wheel", event => scrollHeader(event.deltaY), { passive: true });
+    propertyList.addEventListener("touchstart", () => { touchingList = true; previousListScroll = propertyList.scrollTop; }, { passive: true });
+    propertyList.addEventListener("scroll", () => {
+      if (touchingList) scrollHeader(propertyList.scrollTop - previousListScroll);
+      previousListScroll = propertyList.scrollTop;
+    }, { passive: true });
+    for (const name of ["touchend", "touchcancel"]) propertyList.addEventListener(name, () => { touchingList = false; }, { passive: true });
+    form.addEventListener("invalid", event => { const group = event.target.closest("details"); if (group) group.open = true; }, true);
     // Stable IDs keep saved fold state independent of DOM order.
     document.querySelectorAll("details[id]").forEach(details => {
       const key = `f5a-workspace-fold:${details.id}`;
@@ -407,6 +468,19 @@
     });
     setTab(state.activeTab);
     refresh();
-    return { select, clear, suspend, refresh, setTab, apply, guard, previewRows, restore };
+    function rebindAfterSwipe(previousSource) {
+      const rows = getRows();
+      const source = JSON.stringify(rows);
+      for (const saved of [...Object.values(drafts), session]) {
+        if (!saved || saved.source !== previousSource || saved.context !== contextKey()) continue;
+        const key = rows[saved.row]?.[saved.index];
+        if (!key) continue;
+        saved.original = clone(key);
+        saved.source = source;
+        if (saved.swipeDraft && deps.equalLayoutValue(saved.swipeDraft, key)) delete saved.swipeDraft;
+      }
+      persist();
+    }
+    return { select, clear, suspend, refresh, setTab, apply, guard, previewRows, restore, rebindAfterSwipe };
   };
 })();

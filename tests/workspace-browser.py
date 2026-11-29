@@ -41,6 +41,14 @@ def key(page, row=0, index=0):
     return page.locator(f'#layout-preview [data-preview-row="{row}"][data-preview-key="{index}"]').first
 
 
+def site_palette(page, mode):
+    menu = page.locator('.site-options')
+    if not menu.evaluate('node => node.open'):
+        menu.locator('summary').click()
+    menu.locator(f'[data-site-theme="{mode}"]').click()
+    menu.locator('summary').press('Escape')
+
+
 def upload(page, data, target='layout-import-file'):
     page.locator(f'#{target}').set_input_files({
         'name': 'fixture.json', 'mimeType': 'application/json', 'buffer': json.dumps(data).encode(),
@@ -85,8 +93,20 @@ try:
         }'''), 'duplicate DOM IDs'
         expect(page.locator('#layout-json-card')).to_be_visible()
         expect(page.locator('#layout-json')).not_to_be_empty()
-        # Preview and inspector share the workspace across tabs; tabs follow it on desktop.
-        assert page.locator('#editing-workspace').bounding_box()['y'] < page.locator('.tabs').bounding_box()['y']
+        preview = page.locator('.keyboard-preview-panel').bounding_box()
+        assert page.locator('.tabs').bounding_box()['y'] >= preview['y'] + preview['height'] - 1
+        assert page.locator('#key-inspector').bounding_box()['x'] >= preview['x'] + preview['width'] - 1
+        assert page.locator('#editing-workspace > :not(#shared-preview-host)').evaluate_all('(nodes) => nodes.map(node => node.id)') == ['key-inspector']
+        assert page.locator('#tab-layout > #layout-file-card').bounding_box()['y'] >= page.locator('.tabs').bounding_box()['y'] + page.locator('.tabs').bounding_box()['height'] - 1
+        assert page.locator('#layout-file-card').bounding_box()['y'] < page.locator('#layout-arrangement-card').bounding_box()['y']
+        controls = [page.locator(f'#preview-{name} > summary') for name in ['simulation', 'appearance']]
+        anchors = [control.bounding_box() for control in controls]
+        for index in [0, 1]:
+            controls[index].click()
+            assert controls[index].evaluate('node => node.parentElement.open')
+            assert not controls[1-index].evaluate('node => node.parentElement.open')
+            assert all(abs(control.bounding_box()['y'] - anchor['y']) <= 1 for control, anchor in zip(controls, anchors))
+        controls[1].click()
         assert page.locator('.keyboard-preview-panel').evaluate('(p) => p.parentElement.id') == 'shared-preview-host'
         key(page).click()
         expect(page.locator('#inspector-main')).to_have_value('Q')
@@ -143,6 +163,7 @@ try:
         # JSON is an explicit draft, survives malformed input/refresh, and guards export.
         source = layout(page)
         source['default'][0][0]['main'] = 'K'
+        page.locator('#workspace-json-toggle').click()
         page.locator('#layout-json').fill(json.dumps(source))
         expect(key(page)).to_contain_text('Ω')
         page.locator('#layout-download-json').click()
@@ -232,6 +253,7 @@ try:
         expect(page.locator('#layout-submode-select')).to_have_value('__layer__:数字')
         expect(page.locator('#layout-submode-select option:checked')).to_have_text('层：数字')
         assert layout(page)['rime']['__layer__:数字'][0][0]['main'] == '1'
+        page.locator('#layout-settings-card > summary').click()
         page.locator('#layout-height-override').fill('35')
         page.locator('#layout-height-override').press('Tab')
         page.locator('#layout-height-override-landscape').fill('48')
@@ -336,6 +358,7 @@ try:
         page.locator('.icon-theme-card', has_text='Async icons').click()
         icon_source = json.loads(page.locator('#icon-theme-json').input_value())
         icon_source['icons']['system.toolbar_toggle'] = 'file:button_icons/two.png'
+        page.locator('#icon-theme-json-card > summary').click()
         page.locator('#icon-theme-json').fill(json.dumps(icon_source))
         page.locator('#icon-theme-json-format').click()
         page.wait_for_timeout(150)
@@ -377,30 +400,36 @@ try:
         key(page).click()
         page.evaluate('window.scrollTo(0,0)')
         snapshot(page, 'workspace-desktop-light')
-        page.locator('[data-site-theme="dark"]').click()
+        site_palette(page, 'dark')
         snapshot(page, 'workspace-desktop-dark')
-        page.locator('[data-site-theme="light"]').click()
-        # Touch uses a bottom sheet with fixed sample and reachable actions on a short viewport.
+        site_palette(page, 'light')
         mobile = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, color_scheme='light')
         mobile.route('**/*', offline)
         mp = mobile.new_page()
         mp.on('pageerror', lambda e: errors.append(str(e)))
         mp.goto(url, wait_until='domcontentloaded')
         expect(mp.locator('body')).to_have_class('layout-workspace-active')
-        assert mp.locator('.tabs').bounding_box()['y'] < mp.locator('#editing-workspace').bounding_box()['y']
+        preview = mp.locator('.keyboard-preview-panel').bounding_box()
+        assert mp.locator('.tabs').bounding_box()['y'] >= preview['y'] + preview['height'] - 1
         key(mp).tap()
         expect(mp.locator('#inspector-form')).to_be_visible()
         mp.locator('#inspector-main').fill('M')
         expect(mp.locator('#inspector-main')).to_have_value('M')
-        expect(mp.locator('#inspector-key-face')).to_have_text('m')
+        expect(key(mp).locator('.layout-key-main')).to_have_text('m')
         assert layout(mp)['default'][0][0]['main'] == 'Q'
         mp.locator('#inspector-apply').tap()
         assert layout(mp)['default'][0][0]['main'] == 'M'
         snapshot(mp, 'workspace-mobile')
         mp.set_viewport_size({'width': 390, 'height': 480})
-        for selector in ['.inspector-sample', '.inspector-actions']:
+        mp.wait_for_function('() => document.querySelector(".inspector-actions").getBoundingClientRect().bottom <= innerHeight + 1')
+        for selector in ['.keyboard-preview-panel', '.inspector-actions']:
             box = mp.locator(selector).bounding_box()
             assert 0 <= box['y'] and box['y'] + box['height'] <= 481, selector
+        pinned = mp.locator('.keyboard-preview-panel').bounding_box()
+        moved = mp.locator('.inspector-body').evaluate('node => { node.scrollTop = node.scrollHeight; return node.scrollTop }')
+        assert moved > 0 and mp.locator('.keyboard-preview-panel').bounding_box() == pinned
+        key(mp, 0, 1).tap()
+        expect(mp.locator('#inspector-main')).to_have_value('W')
         mp.locator('#inspector-close').tap()
         mp.locator('#layout-rows .layout-chip').first.tap()
         expect(mp.locator('#layout-key-dialog')).to_be_visible()
@@ -433,12 +462,16 @@ try:
         text = parity.evaluate('async () => await F5aBrowserParity.runTextPreview()')
         assert len(text['pass']) == 8 and not text['errors'], text
         for mode in ['light', 'dark', 'auto']:
-            parity.locator(f'[data-site-theme="{mode}"]').click()
+            site_palette(parity, mode)
             button = parity.locator('.text-editor-titlebar .te-btn').first
             button.hover()
             assert button.evaluate('(n) => getComputedStyle(n).backgroundColor') == 'rgba(0, 0, 0, 0)'
             button.focus()
             assert button.evaluate('(n) => getComputedStyle(n).backgroundColor') == 'rgba(0, 0, 0, 0)'
+        workbench = parity.evaluate('async () => await F5aBrowserParity.runWorkbenchUpdate()')
+        assert len(workbench['pass']) == 3 and not workbench['errors'], workbench
+        ink = workbench['watercolorInk']
+        assert min(ink['ink'], ink['gray'], ink['pink']) > 0 and ink['oldInk'] == 0, ink
         parity.evaluate('F5aBrowserParity.restoreStorage()')
         print('PASS source parity: layers, row settings, macros, symbols, orientation, labels, fonts, and title surfaces')
         browser.close()
