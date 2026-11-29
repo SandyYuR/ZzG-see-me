@@ -69,7 +69,6 @@
   });
   let layoutWorkspace = null;
   let layoutJsonDraft = null;
-  let layoutJsonTextareaBound = false;
   const LAYOUT_JSON_DRAFT_KEY = "f5a-workspace-layout-json-v2";
   const DEFAULT_SUBMODE = "default";
   const LAYER_SUBMODE_PREFIX = "__layer__:";
@@ -9257,6 +9256,7 @@
   }
 
   function setupLayoutJsonDraftActions() {
+    el("layout-json").addEventListener("input", applyLayoutJsonEditorInput);
     el("layout-json-apply").addEventListener("click", commitLayoutJsonDraft);
     el("layout-json-revert").addEventListener("click", () => {
       layoutJsonDraft = null;
@@ -9296,10 +9296,6 @@
     if (state.layoutJsonEditor || state.layoutJsonEditorLoading) return;
     state.layoutJsonEditorLoading = true;
     const textarea = el("layout-json");
-    if (!layoutJsonTextareaBound) {
-      textarea.addEventListener("input", applyLayoutJsonEditorInput);
-      layoutJsonTextareaBound = true;
-    }
     try {
       const { EditorView, basicSetup, json, oneDark } = await loadCodeMirrorModules();
       const updateListener = EditorView.updateListener.of((update) => {

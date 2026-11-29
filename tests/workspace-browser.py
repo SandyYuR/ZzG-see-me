@@ -77,9 +77,42 @@ def offline(route):
         route.abort()
 
 
+def check_early_json_draft(browser):
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+    context.route('**/*', offline)
+    page = context.new_page()
+    try:
+        page.goto(url, wait_until='domcontentloaded')
+        expect(page.locator('#theme-qr-meta')).to_have_text('点击“分享当前激活主题”可自动导出 ZIP 或二维码长图')
+        expect(page.locator('#layout-json')).not_to_be_empty()
+        original = layout(page)
+        page.evaluate('''() => {
+            const input = document.querySelector('#layout-json');
+            const draft = JSON.parse(input.value);
+            draft.default[0][0].main = 'Ω';
+            document.querySelector('#workspace-json-toggle').click();
+            input.value = JSON.stringify(draft);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('#layout-download-json').click();
+        }''')
+        expect(page.locator('#workspace-json-dialog')).to_be_visible()
+        assert json.loads(page.evaluate('localStorage.getItem("f5a-workspace-layout-json-v2")'))['default'][0][0]['main'] == 'Ω'
+        with page.expect_download() as download:
+            page.locator('#workspace-json-current').click()
+        assert json.loads(Path(download.value.path()).read_text()) == original
+        snapshot(page, 'workspace-early-json-draft')
+        print('PASS JSON draft and export guard before the first disclosure toggle event')
+    except Exception:
+        snapshot(page, 'workspace-early-json-failure')
+        raise
+    finally:
+        context.close()
+
+
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None)
+        check_early_json_draft(browser)
         context = browser.new_context(viewport={'width': 1440, 'height': 1000}, color_scheme='light')
         context.route('**/*', offline)
         page = context.new_page()
