@@ -60,7 +60,9 @@
     bottomBarHeightDp: 40,
     utilityKeyWidthDp: 56,
     tabMinWidthDp: 48,
-    utilityKeyGapDp: 1
+    utilityKeyGapDp: 1,
+    swanItemHeightDp: 44, swanActionWidthDp: 48, swanActionHeightDp: 44,
+    emojiCellWidthDp: 38, emojiGroupWidthDp: 40, groupSwipeThresholdDp: 32
   };
   PV.SYMBOL_PREVIEW_SPEC = PV.SPEC;
 
@@ -128,7 +130,7 @@
       p = SP.normalizeProfile(kind, SP.builtinProfile(kind));
     }
     var groups = (p && Array.isArray(p.groups)) ? p.groups : [];
-    return { kind: kind, multiLine: !!(p && p.multiLine === true), groups: groups };
+    return { kind: kind, multiLine: !!(p && p.multiLine === true), groups: groups, keywords: p && p.keywords || {} };
   };
 
   /* 面板要显示的分组列表。
@@ -295,6 +297,42 @@
    *     host 就是键盘预览区，那里只该有「手机的样貌」（文字会把盒子撑高，
    *     也会挡住用户想看的观感），所以交回给 app.js 放进预览面板的状态行。
    * 画不出时返回 null。 */
+  // Same matching order as PickerSearch.searchCatalog: group names, item, keywords, CLDR.
+  PV.searchCatalog = function (data, query, annotations) {
+    var term = String(query || '').trim().toLocaleLowerCase();
+    if (!term) return [];
+    var seen = new Set(), result = [];
+    function matches(value) { return typeof value === 'string' && value.toLocaleLowerCase().includes(term); }
+    function words(value) { return Array.isArray(value) ? value : typeof value === 'string' ? [value] : []; }
+    (data.groups || []).forEach(function (group) {
+      var groupMatches = Object.values(group.names || {}).some(matches);
+      (group.symbols || []).forEach(function (symbol) {
+        if (!seen.has(symbol) && (groupMatches || matches(symbol) ||
+            words((data.keywords || {})[symbol]).some(matches) || words((annotations || {})[symbol]).some(matches))) {
+          seen.add(symbol); result.push(symbol);
+        }
+      });
+    });
+    return result;
+  };
+
+  PV.kaomojiRows = function (symbols, width, measure, padding) {
+    var rows = [], i = 0;
+    var third = width / 3 - padding, half = width / 2 - padding;
+    var widths = symbols.map(measure);
+    while (i < symbols.length) {
+      var count = i + 2 < symbols.length && widths.slice(i, i + 3).every(function (w) { return w <= third; }) ? 3 :
+        i + 1 < symbols.length && widths[i] <= half && widths[i + 1] <= half ? 2 : 1;
+      rows.push(symbols.slice(i, i + count)); i += count;
+    }
+    return rows;
+  };
+
+  PV.swipeGroup = function (index, count, dx, dy, threshold) {
+    if (Math.abs(dx) < threshold || Math.abs(dx) <= Math.abs(dy) * 1.5) return index;
+    return Math.max(0, Math.min(count - 1, index + (dx < 0 ? 1 : -1)));
+  };
+
   PV.render = function (host, opts) {
     if (!host || !root.document) return null;
     PV.dispose();
@@ -326,6 +364,11 @@
     var multi = data.multiLine;
     var spec = PV.SPEC;
     var bottomStyle = opts.panelStyle === 'bottom';
+    var swanStyle = opts.panelStyle === 'swan';
+    var horizontalGroups = bottomStyle || swanStyle;
+    var swanPicker = swanStyle && data.kind !== 'symbols';
+    var query = swanPicker ? String(opts.query || '').trim() : '';
+    var searchActive = query.length > 0;
     var hMargin = PV.dp(Number.isFinite(Number(opts.keyHGap)) ? Math.max(0, Number(opts.keyHGap)) : 2, unit);
     var vMargin = PV.dp(Number.isFinite(Number(opts.keyVGap)) ? Math.max(0, Number(opts.keyVGap)) : 3, unit);
     var keyRadius = PV.dp(Number.isFinite(Number(opts.keyRadius)) ? Math.max(0, Number(opts.keyRadius)) : 12, unit);
@@ -361,7 +404,7 @@
     /* ---- 面板容器：横排（ly.java:61 setOrientation(0)） ---- */
     var panel = h('div', { class: 'sym-pv' });
     panel.style.display = 'flex';
-    panel.style.flexDirection = bottomStyle ? 'column' : 'row';
+    panel.style.flexDirection = horizontalGroups ? 'column' : 'row';
     panel.style.width = box.width ? (box.width + 'px') : '100%';
     panel.style.height = box.height ? (box.height + 'px') : '100%';
     panel.style.boxSizing = 'border-box';
@@ -374,21 +417,21 @@
 
     /* ---- 左列：分组列表 + 底部两个热键（宽 84dp） ---- */
     var leftCol = h('div', { class: 'sym-pv-left' });
-    leftCol.style.width = bottomStyle ? '100%' : PV.dp(spec.panelLeftColDp, unit) + 'px';
-    if (bottomStyle) leftCol.style.height = PV.dp(spec.bottomBarHeightDp, unit) + 'px';
+    leftCol.style.width = horizontalGroups ? '100%' : PV.dp(spec.panelLeftColDp, unit) + 'px';
+    if (horizontalGroups) leftCol.style.height = Math.min(PV.dp(spec.bottomBarHeightDp, unit), swanStyle ? box.height / 5 : Infinity) + 'px';
     leftCol.style.flex = '0 0 auto';
     leftCol.style.display = 'flex';
-    leftCol.style.flexDirection = bottomStyle ? 'row' : 'column';
+    leftCol.style.flexDirection = horizontalGroups ? 'row' : 'column';
     leftCol.style.paddingLeft = PV.dp(spec.leftColPadLeftDp, unit) + 'px';
     leftCol.style.paddingRight = PV.dp(spec.leftColPadRightDp, unit) + 'px';
     leftCol.style.boxSizing = 'border-box';
 
     var listBox = h('div', { class: 'sym-pv-groups' });
     listBox.style.flex = '1 1 auto';
-    listBox.style.overflowY = bottomStyle ? 'hidden' : 'auto';
-    listBox.style.overflowX = bottomStyle ? 'auto' : 'hidden';
+    listBox.style.overflowY = horizontalGroups ? 'hidden' : 'auto';
+    listBox.style.overflowX = horizontalGroups ? 'auto' : 'hidden';
     listBox.style.minWidth = '0';
-    if (bottomStyle) {
+    if (horizontalGroups) {
       listBox.style.display = 'flex';
       listBox.style.flexDirection = 'row';
     }
@@ -397,7 +440,7 @@
      * （新增/删除分组、导入、重置）也不会把用户滚下去的位置丢掉。 */
     listBox.addEventListener('scroll', function () { rememberGroupScroll(data.kind, listBox); });
 
-    var gH = PV.dp(spec.groupItemHeightDp, unit);
+    var gH = swanStyle ? Math.min(PV.dp(spec.groupItemHeightDp, unit), box.height / 5) : PV.dp(spec.groupItemHeightDp, unit);
     var gGap = PV.dp(spec.groupItemMarginDp, unit);
     var groupEls = [];
     groups.forEach(function (g) {
@@ -415,7 +458,7 @@
       el.style.justifyContent = 'center';
       el.style.position = 'relative';
       el.style.flex = '0 0 auto';
-      if (bottomStyle) el.style.minWidth = PV.dp(spec.tabMinWidthDp, unit) + 'px';
+      if (horizontalGroups) el.style.minWidth = PV.dp(swanStyle && data.kind === 'emoji' ? spec.emojiGroupWidthDp : spec.tabMinWidthDp, unit) + 'px';
       el.style.fontSize = PV.dp(spec.groupItemFontSp, unit) + 'px';
       el.style.padding = PV.dp(spec.groupItemPadY, unit) + 'px ' +
         PV.dp(spec.groupItemPadX, unit) + 'px';
@@ -439,7 +482,8 @@
         if (bgCellSel) fill.style.background = bgCellSel;
         el.appendChild(fill);
       }
-      var groupLabel = h('span', { class: 'sym-pv-group-text' }, g.name || '（未命名）');
+      var groupLabel = h('span', { class: 'sym-pv-group-text' }, swanStyle && data.kind === 'emoji' ? (g.symbols[0] || g.name) : (g.name || '（未命名）'));
+      el.setAttribute('aria-label', g.name || '（未命名）');
       groupLabel.style.position = 'relative';
       groupLabel.style.zIndex = '1';
       el.appendChild(groupLabel);
@@ -462,6 +506,7 @@
       listBox.appendChild(el);
     });
     if (!bottomStyle) leftCol.appendChild(listBox);
+    if (swanStyle) panel.appendChild(leftCol);
 
     /* 功能键使用 Alternative 配色，40dp 高；侧栏两键均分84dp，底栏每键56dp。
      * 图标共用 toolbar.virtual_keyboard / keys.backspace 主题槽位。 */
@@ -500,7 +545,7 @@
       utilityNodes.push(b);
       if (!bottomStyle) hotkeys.appendChild(b);
     });
-    if (!bottomStyle) {
+    if (!horizontalGroups) {
       leftCol.appendChild(hotkeys);
       panel.appendChild(leftCol);
     }
@@ -523,26 +568,36 @@
     rightCol.style.overflowY = 'auto';
     rightCol.style.overflowX = 'hidden';
 
-    var singleColumn = data.kind === 'kaomoji';
+    var singleColumn = data.kind === 'kaomoji' && !swanStyle;
     var grid = h('div', { class: 'sym-pv-cells' + (singleColumn ? ' sym-pv-multiline' : '') });
     /* 当前 App 由 PickerWindowPreset.kt 按类别固定列数；multiLine 只保留兼容数据。
      *
      * GridLayoutManager 使用固定列宽，末行不足列数时仍按同样的格子宽度显示。 */
     var cols = singleColumn ? spec.columnsPerRowMultiLine : spec.columnsPerRow;
+    if (swanStyle && data.kind === 'emoji') cols = Math.max(4, Math.min(16, Math.floor((box.width || host.clientWidth || 360) / PV.dp(spec.emojiCellWidthDp, unit))));
     grid.style.display = 'flex';
     grid.style.flexDirection = 'column';
     grid.style.gap = PV.dp(spec.cellRowGapDp, unit) + 'px';
 
-    var cH = PV.dp(spec.cellHeightDp, unit);
+    var cH = PV.dp(swanPicker ? spec.swanItemHeightDp : spec.cellHeightDp, unit);
     var cGap = hMargin;
     var cRadius = keyRadius;
     var cur = groups[sel];
     var cellEls = [];
     var rowEls = [];
     /* 按 cols 条切行；所有行都保留固定列宽和40dp格高，键面缩进当前主题间距。 */
-    var syms = (cur.symbols || []);
-    for (var ri = 0; ri < syms.length; ri += cols) {
-      var rowSyms = syms.slice(ri, ri + cols);
+    var syms = searchActive ? PV.searchCatalog(data, query, data.kind === 'emoji' ? (root.F5A_EMOJI_SEARCH || (typeof globalThis !== 'undefined' && globalThis.F5A_EMOJI_SEARCH)) : {}) : (cur.symbols || []);
+    var packedRows = [];
+    if (swanStyle && data.kind === 'kaomoji') {
+      var canvas = makeEl('canvas'), context = canvas.getContext ? canvas.getContext('2d') : null;
+      if (context) context.font = PV.dp(cellFontSp, unit) + 'px sans-serif';
+      packedRows = PV.kaomojiRows(syms, box.width || host.clientWidth || 360, function (text) {
+        return context ? context.measureText(text).width : Array.from(text).length * PV.dp(cellFontSp, unit);
+      }, 2 * PV.dp(4, unit));
+    } else for (var i = 0; i < syms.length; i += cols) packedRows.push(syms.slice(i, i + cols));
+    for (var ri = 0; ri < packedRows.length; ri++) {
+      var rowSyms = packedRows[ri];
+      var rowColumns = swanStyle && data.kind === 'kaomoji' ? rowSyms.length : cols;
       var rowEl = h('div', { class: 'sym-pv-row' });
       rowEl.style.display = 'flex';
       rowEl.style.flexDirection = 'row';
@@ -556,7 +611,7 @@
         var label = h('span', { class: 'sym-pv-cell-text' },
           sym === '' ? '（空）' : String(sym).replace(/\r\n?|\n/g, ' '));
         cell.appendChild(label);
-        cell.style.flex = '0 0 calc(' + (100 / cols) + '% - ' + (2 * cGap) + 'px)';
+        cell.style.flex = '0 0 calc(' + (100 / rowColumns) + '% - ' + (2 * cGap) + 'px)';
         cell.style.minWidth = '0';   /* flex 子项默认 min-width:auto 会被长内容顶宽 */
         cell.style.height = Math.max(1, cH - 2 * vMargin) + 'px';
         cell.style.padding = '0 ' + cGap + 'px';
@@ -585,7 +640,27 @@
       rowEls.push(rowEl);
       grid.appendChild(rowEl);
     }
+    if (!syms.length) grid.appendChild(h('div', { class: 'sym-pv-empty', role: 'status' }, searchActive ? '没有匹配的条目' : '当前分组为空'));
     rightCol.appendChild(grid);
+    if (horizontalGroups && !searchActive) {
+      var start = null;
+      rightCol.style.touchAction = 'pan-y';
+      rightCol.addEventListener('pointerdown', function (event) {
+        if (event.isPrimary === false || event.button > 0) return;
+        start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+      });
+      rightCol.addEventListener('pointercancel', function () { start = null; });
+      rightCol.addEventListener('pointerup', function (event) {
+        if (!start || start.id !== event.pointerId) return;
+        var next = PV.swipeGroup(sel, groups.length, event.clientX - start.x, event.clientY - start.y, PV.dp(spec.groupSwipeThresholdDp, unit));
+        start = null;
+        if (next !== sel) {
+          selectedByKind[data.kind] = next;
+          if (typeof opts.onSelectGroup === 'function') opts.onSelectGroup(data.kind, next);
+          if (lastRender) PV.render(lastRender.host, lastRender.opts);
+        }
+      });
+    }
     panel.appendChild(rightCol);
     if (bottomStyle) {
       // BottomBar: utility key · horizontally scrolling tabs · utility key.
@@ -593,6 +668,40 @@
       leftCol.appendChild(listBox);
       leftCol.appendChild(utilityNodes[1]);
       panel.appendChild(leftCol);
+    }
+
+    if (swanStyle) {
+      var footer = h('div', { class: 'sym-pv-swan-footer' });
+      footer.style.display = 'flex'; footer.style.flex = '0 0 auto';
+      footer.style.height = Math.min(PV.dp(spec.swanActionHeightDp, unit), box.height / 3) + 'px';
+      var actionWidth = Math.min(PV.dp(spec.swanActionWidthDp, unit), Math.max(0, (box.width || 360) - PV.dp(48, unit)) / 5);
+      var actions = [ ['keyboard', '返回键盘', '⌨', 'toolbar.virtual_keyboard'], ['emoji', '表情', '☺', 'keys.emoji'],
+        ['kaomoji', '颜文字', ':-)', ''], ['symbols', '符号', '※', 'keys.symbols'], ['backspace', '删除（App 端）', '⌫', 'keys.backspace'] ];
+      actions.forEach(function (action, index) {
+        if (index === 4) {
+          var search = h(swanPicker ? 'button' : 'span', { class: 'sym-pv-search', type: swanPicker ? 'button' : null, 'aria-label': '搜索当前类别' });
+          search.style.flex = '1 1 0'; search.style.minWidth = '0';
+          search.style.margin = PV.dp(4, unit) + 'px';
+          search.style.color = fgCell; search.style.fontSize = PV.dp(14, unit) + 'px';
+          if (swanPicker) {
+            search.textContent = '⌕ 搜索'; keyFill(search, bgCell);
+            search.addEventListener('click', function () { if (typeof opts.onSearch === 'function') opts.onSearch(); });
+          }
+          footer.appendChild(search);
+        }
+        var button = h('button', { class: 'sym-pv-action', type: 'button', title: action[1], 'aria-label': action[1], 'aria-pressed': data.kind === action[0] ? 'true' : 'false' });
+        button.style.width = actionWidth + 'px'; button.style.minWidth = '0'; button.style.padding = '0';
+        button.style.flex = '0 0 auto'; button.style.fontSize = PV.dp(20, unit) + 'px';
+        button.style.color = data.kind === action[0] ? fgGroupSel : utilityFg;
+        keyFill(button, data.kind === action[0] ? bgCellSel : utilityBg);
+        var icon = action[3] && typeof opts.iconHtml === 'function' ? opts.iconHtml(action[3]) : '';
+        if (icon) button.innerHTML = icon; else button.textContent = action[2];
+        if (index > 0 && index < 4) button.addEventListener('click', function () { if (typeof opts.onSelectKind === 'function') opts.onSelectKind(action[0]); });
+        if (index === 0) button.addEventListener('click', function () { if (typeof opts.onKeyboard === 'function') opts.onKeyboard(); });
+        if (index === 4) button.disabled = true;
+        footer.appendChild(button);
+      });
+      panel.appendChild(footer);
     }
 
     /* ---- 挂上去 ---- */
@@ -606,15 +715,16 @@
      * 别据此把这段挪上去）。 */
     var keepGroupTop = groupScrollByKind[data.kind] || 0;
     if (keepGroupTop > 0) listBox.scrollTop = keepGroupTop;
-    if (bottomStyle) listBox.scrollLeft = groupHorizontalScrollByKind[data.kind] || 0;
+    if (horizontalGroups) listBox.scrollLeft = groupHorizontalScrollByKind[data.kind] || 0;
 
     /* ---- 说明文字**不画进 host** ---- */
     var meta = (root.F5aSymbolPanel && root.F5aSymbolPanel.kindMeta)
       ? root.F5aSymbolPanel.kindMeta(data.kind) : { label: data.kind };
     notes.push('符号面板预览 · ' + meta.label + ' · 分组 ' + groups.length +
       ' 个 · 当前「' + (cur.name || '（未命名）') + '」' + cur.count + ' 条 · 每行 ' +
-      cols + ' 格，格高固定 40dp；长条目单行等比缩小，不换行');
-    notes.push((bottomStyle ? '底栏 40dp，分组可横向滚动' : '左列 ' + spec.panelLeftColDp + 'dp，分组可纵向滚动') +
+      (swanStyle && data.kind === 'kaomoji' ? '1–3' : cols) + ' 格，格高 ' + (swanPicker ? spec.swanItemHeightDp : spec.cellHeightDp) + 'dp；长条目单行等比缩小，不换行');
+    if (searchActive) notes.push('搜索「' + query + '」：' + syms.length + ' 条，覆盖当前类别的全部分组与关键词');
+    notes.push((swanStyle ? '天鹅风格：顶部分组，底部分类与搜索，左右滑动切组' : bottomStyle ? '底栏 40dp，分组可横向滚动' : '左列 ' + spec.panelLeftColDp + 'dp，分组可纵向滚动') +
       '；格子字号 ' + cellFontSp + 'sp，圆角和间距跟随主题。App 会在最前面插入运行时生成的' +
       '「最近」分组，编辑器没有该状态，故预览不显示。');
 
@@ -622,7 +732,7 @@
       groups: groups, selected: sel, cells: cellEls, rows: rowEls,
       multiLine: multi, columns: cols, kind: data.kind, notes: notes,
       panel: panel, leftCol: leftCol, listBox: listBox, rightCol: rightCol, hotkeys: hotkeys,
-      panelStyle: bottomStyle ? 'bottom' : 'sidebar'
+      panelStyle: swanStyle ? 'swan' : bottomStyle ? 'bottom' : 'sidebar', searchActive: searchActive
     };
   };
 

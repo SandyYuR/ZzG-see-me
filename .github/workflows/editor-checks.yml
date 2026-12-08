@@ -38,7 +38,10 @@ jobs:
       - name: Check real browser interactions and preview geometry
         env:
           F5A_SHOTS: artifacts
-        run: python tests/workspace-browser.py
+        run: |
+          python tests/workspace-browser.py
+          python tests/alignment-browser.py
+          python tests/theme-browser.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

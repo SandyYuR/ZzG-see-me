@@ -39,18 +39,20 @@ function loadPanelWithData() {
   return { SP: window.F5aSymbolPanel, window, doc, data };
 }
 
-test('符号数据三份规模与 app assets 一致(62 / 10 / 19 组)', () => {
-  const sizes = { symbols: 62, emoji: 10, kaomoji: 19 };
+test('符号数据三份规模与 app assets 一致(63 / 10 / 21 组)', () => {
+  const sizes = { symbols: 63, emoji: 10, kaomoji: 21 };
   Object.entries(sizes).forEach(([kind, groups]) => {
     const got = read(`data/${kind}.json`);
     assert.equal(got.groups.length, groups, `${kind} 组数`);
     assert.ok(got.groups.every((g) => Array.isArray(g.symbols) && g.symbols.length > 0), `${kind} 有空组`);
     assert.ok(got.groups.every((g) => g.names && Object.keys(g.names).length > 0), `${kind} 有组名缺失`);
   });
-  // 顶层只有两个键(与 app 端 SymbolCatalogFile 同形,没有 type 字段)
+  // New catalogs also carry search keywords; retaining them is part of the contract.
   Object.keys(sizes).forEach((kind) => {
-    const keys = Object.keys(read(`data/${kind}.json`)).sort();
-    assert.equal(json(keys), json(['groups', 'multiLine']), `${kind} 顶层键不是 groups/multiLine`);
+    const source = read(`data/${kind}.json`);
+    assert.equal(typeof source.multiLine, 'boolean');
+    assert.ok(Array.isArray(source.groups));
+    if (source.keywords) assert.ok(Object.values(source.keywords).every(Array.isArray));
   });
 });
 
@@ -72,7 +74,7 @@ test('组名走语言回退链(zh-Hant / en / 主标签 / 首个非空)', () => 
   assert.equal(SP.groupLabel({ names: {} }, 'zh'), '', '没有组名时返回空串');
 });
 
-test('归一化:旧格式顶层数组按 multiLine=false 处理,且只保留 names/symbols', () => {
+test('归一化兼容旧数组并保留分组扩展字段', () => {
   const { SP } = loadPanel();
   const legacy = SP.normalizeProfile('symbols', [[',', '.', '!']]);
   assert.equal(legacy.multiLine, false);
@@ -90,7 +92,7 @@ test('归一化:旧格式顶层数组按 multiLine=false 处理,且只保留 nam
   });
   assert.equal(messy.multiLine, false, 'multiLine 只认布尔 true');
   assert.equal(messy.groups.length, 3, '裸字符串条目也保留(宁可留着也不静默丢数据)');
-  assert.equal(json(Object.keys(messy.groups[0])), json(['names', 'symbols']), '多余键不应写回');
+  assert.equal(messy.groups[0].extra, 'ignored', '局部编辑必须保留未知分组字段');
 
   // 空数据:颜文字保留该类的默认 multiLine
   const empty = SP.normalizeProfile('kaomoji', null);
@@ -163,7 +165,7 @@ test('真实内置数据在符号/emoji 布局下不产生多字符告警(证字
 
 test('内置三类目录规模与 app assets 逐组一致(从运行时数据源取)', () => {
   const { SP } = loadPanelWithData();
-  const sizes = { symbols: 62, emoji: 10, kaomoji: 19 };
+  const sizes = { symbols: 63, emoji: 10, kaomoji: 21 };
   Object.entries(sizes).forEach(([kind, groups]) => {
     const p = SP.normalizeProfile(kind, SP.builtinProfile(kind));
     assert.equal(p.groups.length, groups, `${kind} 运行时组数`);

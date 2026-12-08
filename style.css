@@ -1,3 +1,46 @@
+/* Skin and picker controls share the keyboard's scale; editor controls remain outside. */
+#layout-preview .layout-key-icon { color: var(--preview-icon-color, currentColor); }
+#layout-preview .sym-pv-action,
+#layout-preview .sym-pv-search {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#layout-preview .sym-pv-action { border-radius: 0; }
+#layout-preview .sym-pv-action:focus-visible,
+#layout-preview .sym-pv-search:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+#pt-symbol-search { width: min(210px, 48vw); }
+
+/* A separate image layer preserves the normal fill for pressed-only skins. */
+#layout-preview .theme-key-surface-host { overflow: visible; }
+.theme-key-surface-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+#layout-preview .theme-key-surface-normal {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+#layout-preview .theme-key-surface-normal > .layout-key-blur-mask,
+#layout-preview .theme-key-surface-normal > .layout-key-blur-tint { visibility: hidden; }
+#layout-preview .theme-surface-painted { background-color: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+#theme-extended-colors .theme-color-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(180px, 1.5fr); align-items: center; gap: 8px; padding: 10px; }
+#theme-extended-colors .theme-color-inputs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; }
+#theme-extended-colors .theme-color-inputs > label { white-space: nowrap; min-height: 32px; display: flex; align-items: center; gap: 4px; }
+#theme-extended-colors .theme-color-input { min-width: 0; width: 100%; }
+#theme-extended-colors .theme-color-input[readonly] { opacity: .6; }
+@media (max-width: 600px) {
+  #theme-extended-colors .theme-color-row { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 10px; }
+  #theme-extended-colors .theme-color-inputs { grid-template-columns: auto minmax(0, 1fr); }
+}
+.theme-skin-samples { display: grid; gap: 5px; padding: 8px 0; }
+.theme-skin-sample { min-height: 34px; padding: 7px 10px; font-size: 14px; text-align: center; border-radius: 6px; }
+
 /* 禁用 details 元素的折叠动画，确保高度瞬时变化 */
 details.card,
 .popup-main-card,
@@ -1852,6 +1895,8 @@ input[type="checkbox"] {
 .aux-bar-vwrap .aux-bar-preview .aux-bar-keys {
   display: flex;
   flex-direction: column;
+  /* Key labels are absolutely positioned, so centered slots have no intrinsic width. */
+  align-items: stretch;
   height: 100%;
 }
 

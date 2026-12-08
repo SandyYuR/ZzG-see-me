@@ -111,10 +111,12 @@
    *   · 标准对象 { multiLine, groups }
    *   · 旧格式:顶层直接是数组(multiLine 强制 false)
    *   · null / undefined → 空文档(multiLine 取该类的默认值:颜文字 true)
-   * 只保留 names / symbols 两个已知键(多余的键不会写回文件);无法识别的分组条目丢弃。 */
+   * 保留关键词及未知元数据，编辑已知字段不删除新版 App 配置。 */
   SP.normalizeProfile = function (kind, p) {
     var meta = SP.kindMeta(kind);
-    var out = { multiLine: false, groups: [] };
+    var out = SP.isPlainObject(p) ? JSON.parse(JSON.stringify(p)) : {};
+    out.multiLine = false;
+    out.groups = [];
     var rawGroups = null;
     if (Array.isArray(p)) {
       /* 旧格式两种写法都要认:
@@ -154,19 +156,18 @@
       } else {
         return;
       }
-      out.groups.push({ names: names, symbols: symbols });
+      var group = SP.isPlainObject(g) ? JSON.parse(JSON.stringify(g)) : {};
+      group.names = names;
+      group.symbols = symbols;
+      out.groups.push(group);
     });
     return out;
   };
 
-  /* 序列化:顶层键序固定为 multiLine → groups(App 只认这两个键,无 type)。 */
+  /* 序列化保留完整文档，包括 keywords 与未来字段。 */
   SP.serializeProfile = function (p) {
     var n = SP.normalizeProfile(null, p);
-    var ordered = { multiLine: n.multiLine === true, groups: [] };
-    n.groups.forEach(function (g) {
-      ordered.groups.push({ names: g.names, symbols: g.symbols });
-    });
-    return JSON.stringify(ordered, null, 2);
+    return JSON.stringify(n, null, 2);
   };
 
   /* 组名按语言回退链取值(与 App 端 SymbolCatalogs.resolveName 口径一致):
@@ -877,6 +878,15 @@
    * 四、接线
    * ================================================================ */
 
+  SP.selectKind = function (kind) {
+    state.kind = SP.kindMeta(kind).id;
+    state.selectedEntry = null;
+    profile();
+    setStatus('symbol-panel-status', '已切到「' + SP.kindMeta(state.kind).label + '」', '');
+    SP.render();
+    notifyChange();
+  };
+
   SP.init = function () {
     if (!SP.isMounted()) return;
     if (SP.init._done) return;
@@ -885,12 +895,7 @@
     var sel = $('sym-kind');
     if (sel) {
       sel.addEventListener('change', function () {
-        state.kind = SP.kindMeta(sel.value).id;
-        state.selectedEntry = null;
-        profile();
-        setStatus('symbol-panel-status', `已切到「${SP.kindMeta(state.kind).label}」`, '');
-        SP.render();
-        notifyChange();
+        SP.selectKind(sel.value);
       });
     }
 

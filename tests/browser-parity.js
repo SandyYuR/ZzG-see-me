@@ -164,7 +164,7 @@
     await input('layout-base-select','default');
     if (byId('pt-split').checked) { byId('pt-split').click(); await pause(); }
     const face = index => $(`#layout-preview [data-preview-row="0"][data-preview-key="${index}"] .layout-key-face`);
-    await until(() => [0,1,2].every(index => face(index)?.dataset.faceState === 'icon') && face(0).dataset.faceKind === 'pair', 'real watercolor W E did not render');
+    await until(() => [0,1,2].every(index => face(index)?.dataset.faceState === 'icon') && face(0).dataset.faceKind === 'group', 'real watercolor W E did not render');
     const [pair, left, right] = [0,1,2].map(index => face(index).querySelector('canvas'));
     assert(pair.width === left.width + right.width && pair.height === left.height && pair.height === right.height, 'watercolor native letter cell dimensions');
     const sample = canvas => canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -219,7 +219,7 @@
     const original = JSON.stringify(layout());
     await until(() => face(0,0)?.dataset.faceState === 'icon' && face(0,1)?.dataset.faceState === 'icon','two actual letter pairs');
     for (const column of [0,1]) {
-      assert(face(0,column).dataset.faceKind==='pair','missing pair');
+      assert(face(0,column).dataset.faceKind==='group','missing pair');
       const canvas = face(0,column).querySelector('canvas');
       const pixels = canvas.getContext('2d').getImageData(0,Math.floor(canvas.height/2),canvas.width,1).data;
       let bands=0, occupied=false;

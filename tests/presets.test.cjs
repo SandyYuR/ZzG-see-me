@@ -102,8 +102,8 @@ test('符号目录三份数据与 app assets 逐组一致', () => {
   });
 });
 
-test('符号三份数据规模符合 app assets 实测(62/10/19 组)', () => {
-  const sizes = { symbols: 62, emoji: 10, kaomoji: 19 };
+test('符号三份数据规模符合 app assets 实测(63/10/21 组)', () => {
+  const sizes = { symbols: 63, emoji: 10, kaomoji: 21 };
   Object.entries(sizes).forEach(([kind, groups]) => {
     const got = read(`data/${kind}.json`);
     assert.equal(got.groups.length, groups, `${kind} 组数应为 ${groups}`);

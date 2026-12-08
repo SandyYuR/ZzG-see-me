@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
   <title>中州鹅 - Rime 键盘可视化编辑器</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2026112104">
-  <link rel="stylesheet" href="./style.css?v=2026112902">
+  <link rel="stylesheet" href="./style.css?v=2026120801">
   <link rel="stylesheet" href="./workspace.css?v=2026112902">
 </head>
 <body>
@@ -39,13 +39,22 @@
         <summary aria-label="状态模拟（仅预览）">状态</summary>
         <div class="preview-toolbar">
         <label>屏幕方向 <select id="pt-orientation" aria-label="预览屏幕方向"><option value="auto">自动（分体横屏）</option><option value="portrait">竖屏</option><option value="landscape">横屏</option></select></label>
-        <label id="pt-symbol-style-cell" hidden>符号面板 <select id="pt-symbol-style" aria-label="符号面板预览样式"><option value="sidebar">侧栏分组</option><option value="bottom">底栏分组</option></select></label>
+        <label id="pt-symbol-style-cell" hidden>符号面板 <select id="pt-symbol-style" aria-label="符号面板预览样式"><option value="sidebar">侧栏分组</option><option value="bottom">底栏分组</option><option value="swan">天鹅风格</option></select></label>
+        <label id="pt-symbol-search-cell" hidden>搜索 <input id="pt-symbol-search" type="search" maxlength="128" placeholder="名称、关键词或符号" aria-label="搜索当前符号类别"></label>
         <label title="预览输入合成时的按键，取消勾选恢复普通状态；不修改布局"><input type="checkbox" id="pt-composing"> 合成中</label>
         <label title="预览 Shift 单次态：字母键按大写字形显示（App 在 CapsState.None 时显示小写）；不修改布局"><input type="checkbox" id="pt-shift"> Shift 大写</label>
         <label><input type="checkbox" id="pt-split"> 分体键盘</label>
         <label title="预览 App 键盘上方的工具栏（左侧工具栏开关 + 中间按钮组 + 右侧收起键盘）；不修改布局"><input type="checkbox" id="pt-kb-toolbar"> 键盘工具栏</label>
         <label id="pt-kb-toolbar-status-cell" title="预览点工具栏开关后升起的状态区（在 App 内整块替换键盘）"><input type="checkbox" id="pt-kb-toolbar-status"> 状态区</label>
         <label title="在默认工具栏按钮组末尾追加一个按钮，用于预览 split_keyboard 等非默认槽位；不修改布局"><select id="pt-kb-toolbar-extra"></select> 额外按钮</label>
+        <button id="pt-toolbar-config-load" type="button">载入按钮配置</button>
+        <button id="pt-toolbar-config-reset" type="button">恢复默认按钮</button>
+        <input id="pt-toolbar-config-file" type="file" accept="application/json,.json" hidden>
+        <span id="pt-toolbar-config-status" role="status">默认按钮配置</span>
+        <label><input id="pt-toolbar-ascii" type="checkbox"> ASCII 状态</label>
+        <label><input id="pt-toolbar-floating" type="checkbox"> 浮动状态</label>
+        <label><input id="pt-toolbar-oneHanded" type="checkbox"> 单手状态</label>
+        <label><input id="pt-toolbar-voice" type="checkbox"> 语音激活</label>
         </div>
       </details>
       <details class="preview-settings" id="preview-appearance" name="keyboard-preview-options">
@@ -241,7 +250,8 @@
           <div class="toolbar details-toolbar">
             <button id="theme-ime-load" type="button">从 IME 读取</button>
             <button id="theme-ime-save" class="primary" type="button" title="把当前主题写入输入法">保存到 IME</button>
-            <button id="theme-export-json" type="button">导出 JSON</button>
+            <button id="theme-export-json" type="button" title="只导出当前配色定义，不包含图片或集合包组件">导出 JSON</button>
+            <button id="theme-export-zip" type="button" title="包含贴图、背景及集合包的全部配色和附带组件">导出完整包</button>
             <button id="theme-share-current" type="button">分享主题</button>
             <button id="theme-import-shared" type="button">导入主题</button>
             <button id="theme-create-from-current" type="button">复制主题</button>
@@ -250,7 +260,7 @@
             <button id="theme-import-background" type="button">修改背景</button>
             <button id="theme-clear-background" type="button">清除背景</button>
             <input id="theme-import-background-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-            <input id="theme-import-file" type="file" accept="application/json,.json,application/zip,.zip,image/png,image/jpeg,image/webp" hidden>
+            <input id="theme-import-file" type="file" accept="application/json,.json,application/zip,.zip,.tgskin,image/png,image/jpeg,image/webp" multiple hidden>
           </div>
           <div id="theme-qr-meta" class="status"></div>
           <details class="card" id="random-theme-card">
@@ -312,6 +322,14 @@
             </div>
           </details>
           <div id="theme-color-rows" class="theme-color-rows"></div>
+          <details class="card" id="theme-compatibility-card">
+            <summary>扩展颜色、贴图与绑定</summary>
+            <div id="theme-resource-status" class="status" role="status"></div>
+            <p class="hint">预览支持点九拉伸、按下贴图、保留画作和逐键连体；导出完整包保留原始资源。JSON 只携带当前配色定义。</p>
+            <div id="theme-extended-colors" class="theme-color-rows"></div>
+            <div id="theme-extension-fields"></div>
+            <p class="hint">绑定填写输入法中已存在的名称，留空解除绑定。集合包的图标与字体组件会原样保留；绑定名称不等于已打包对应资源。</p>
+          </details>
           <details class="card" id="theme-app-sync-card" open>
             <summary>同步 App 主题配置</summary>
             <div class="theme-app-sync-layout">
@@ -436,6 +454,17 @@
           </div>
           <div id="icon-theme-list" class="theme-list"></div>
           <div id="icon-theme-editor-status" class="status"></div>
+          <div class="toolbar" id="icon-theme-settings">
+            <label>工具栏图标 <input id="icon-theme-toolbar-scale" class="mini-input" type="number" min="25" max="200" step="5" value="100">%</label>
+            <label>按键图标 <input id="icon-theme-key-scale" class="mini-input" type="number" min="25" max="200" step="5" value="100">%</label>
+            <label>空格图标 <input id="icon-theme-space-scale" class="mini-input" type="number" min="25" max="200" step="5" placeholder="跟随按键">%</label>
+          </div>
+          <div class="toolbar">
+            <label><input id="icon-theme-enable-function_keys" type="checkbox" checked> 功能键图标</label>
+            <label><input id="icon-theme-enable-letters" type="checkbox" checked> 字母图标</label>
+            <label><input id="icon-theme-enable-toolbar" type="checkbox" checked> 工具栏图标</label>
+            <label><input id="icon-theme-enable-system" type="checkbox" checked> 系统图标</label>
+          </div>
           <div class="list-toolbar icon-slot-filter-row">
             <input id="icon-theme-slot-filter" class="mini-input" type="search" placeholder="按槽位名筛图标（如 letter.q、toolbar.）" aria-label="筛选图标槽位">
             <span id="icon-theme-slot-count-hint" class="list-count"></span>
@@ -470,7 +499,7 @@
               <option value="emoji">Emoji</option>
               <option value="kaomoji">颜文字</option>
             </select>
-            <label class="inline-check" title="保留文件中的 multiLine 兼容设置；当前 App 的颜文字固定单列，符号和 Emoji 固定多列"><input id="sym-multiline" type="checkbox"> 保留旧版单列标记</label>
+            <label class="inline-check" title="保留文件中的 multiLine 兼容设置；预览遵循当前 App 的面板样式与类别，天鹅风格颜文字按内容排列 1–3 列"><input id="sym-multiline" type="checkbox"> 保留旧版单列标记</label>
             <span id="sym-source-hint" class="status-inline"></span>
           </div>
           <div class="toolbar details-toolbar">
@@ -893,6 +922,15 @@
         <input id="layout-aux-bar-size" type="range" min="5" max="95" step="1">
         <span id="layout-aux-bar-size-value" class="status">15%</span>
       </div>
+      <div class="form-row form-inline">
+        <label for="layout-aux-bar-tab-count" id="layout-aux-bar-tab-count-label">可见音节数</label>
+        <input id="layout-aux-bar-tab-count" type="range" min="3" max="9" step="0.5" value="6.5" aria-describedby="layout-aux-bar-vertical-hint">
+        <span id="layout-aux-bar-tab-count-value" class="status">6.5</span>
+      </div>
+      <div class="form-row">
+        <label id="layout-aux-bar-pin-last-key-label"><input id="layout-aux-bar-pin-last-key" type="checkbox"> 合成时固定显示最后一个辅助键</label>
+        <div id="layout-aux-bar-vertical-hint" class="status">仅左右栏生效。切换到“合成中”预览可查看音节数量和末键固定效果；小数部分显示下一音节的一部分。</div>
+      </div>
       <div class="form-row">
         <div id="layout-aux-bar-keys-section">
           <label>辅助栏按键（无标签页时显示，点击编辑，右键删除）</label>
@@ -1040,15 +1078,17 @@
   <script src="./js/json-lint.js?v=20261007090000"></script>
   <script src="./js/jscolor/jscolor.js?v=20260520113600"></script>
   <script src="./js/key-editor-bindings.js?v=2026112902"></script>
-  <script src="./js/draft-assets.js?v=20261013010000"></script>
-  <script src="./js/builtin-presets.js?v=2026112901"></script>
-  <script src="./js/symbol-data.js?v=20261014223000"></script>
-  <script src="./js/symbol-panel.js?v=2026112102"></script>
-  <script src="./js/symbol-preview.js?v=2026112102"></script>
+  <script src="./js/draft-assets.js?v=2026120801"></script>
+  <script src="./js/builtin-presets.js?v=2026120801"></script>
+  <script src="./js/symbol-data.js?v=2026120801"></script>
+  <script src="./js/symbol-panel.js?v=2026120801"></script>
+  <script src="./js/symbol-preview.js?v=2026120801"></script>
   <script src="./js/random-theme.js?v=20261015050000"></script>
-  <script src="./js/toolbar-preview.js?v=20261023000000"></script>
+  <script src="./js/toolbar-preview.js?v=2026120801"></script>
   <script src="./js/preview-ripple.js?v=2026112902"></script>
   <script src="./js/layout-workspace.js?v=2026112902"></script>
-  <script src="./js/app.js?v=2026112903"></script>
+  <script src="./js/theme-surface-preview.js?v=2026120801"></script>
+  <script src="./js/theme-preview-bindings.js?v=2026120801"></script>
+  <script src="./js/app.js?v=2026120801"></script>
 </body>
 </html>

@@ -25,6 +25,16 @@ function importer(entries) {
 
 const theme = (icons) => JSON.stringify({ name: 'Test', author: 'Author', version: 1, icons });
 
+test('主题包导入保留新版图标元数据与未知字段', async () => {
+  const {load} = importer([['Test.json', JSON.stringify({name:'Test', icons:{}, toolbar_icon_scale:1.5, key_icon_scale:0.8, space_icon_scale:1.2, disabled_categories:['letters'], future:{enabled:true}})]]);
+  const imported = await load();
+  assert.equal(imported.toolbarIconScale,1.5);
+  assert.equal(imported.keyIconScale,0.8);
+  assert.equal(imported.spaceIconScale,1.2);
+  assert.deepEqual(JSON.parse(JSON.stringify(imported.disabledCategories)),['letters']);
+  assert.deepEqual(JSON.parse(JSON.stringify(imported.iconThemeExtra.future)),{enabled:true});
+});
+
 test('图标 ZIP 通过完整路径读取同名资源,兼容旧包名绝对引用', async () => {
   const { load } = importer([
     ['Test.json', theme({ 'toolbar.undo': 'file:/storage/emulated/0/Android/data/old.package/files/button_icons/Test/icon.png' })],

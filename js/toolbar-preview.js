@@ -45,7 +45,7 @@
     heightDp: 40,      // ToolbarMetrics.BASE_HEIGHT_DP
     footprintDp: 44,   // BUTTON_FOOTPRINT_DP（不随百分比变）
     iconDp: 20,        // BASE_ICON_DP
-    iconMaxDp: 22,     // foxy 侧 chip 图标上限
+    iconMaxDp: 40,     // ToolbarMetrics: 44dp footprint minus two 2dp gaps
     gapDp: 3,
     cornerDp: 12,
     labelDp: 16,       // ToolButton 的 BASE_LABEL_SIZE
@@ -84,9 +84,8 @@
     { id: 'clipboard', label: '剪贴板', slot: 'toolbar.clipboard' },
     { id: 'ai_assistant', label: 'AI 助手', slot: 'toolbar.ai_assistant' },
     { id: 'js_tools', label: 'JS 工具', slot: 'toolbar.js_tools' },
-    { id: 'more', label: '更多', slot: 'toolbar.more' },
+    { id: 'voice_input', label: '语音输入', slot: 'toolbar.voice_input' },
     { id: 'language_switch', label: '切换语言', slot: 'toolbar.language_switch' },
-    { id: 'language_switch_ascii', label: '切换英文', slot: 'toolbar.language_switch_ascii' },
     { id: 'theme', label: '主题', slot: 'toolbar.theme' },
     { id: 'theme_toggle', label: '亮色/暗色主题', slot: 'toolbar.theme_toggle' },
     { id: 'random_theme', label: '随机主题', slot: 'toolbar.random_theme' },
@@ -213,7 +212,7 @@
     if (typeof raw !== 'object') return null;
     var value = raw.value;
     if (raw.kind === 'text') return value == null || String(value) === '' ? null : { kind: 'text', value: String(value) };
-    if (raw.kind === 'svg' || raw.kind === 'url') return value ? { kind: raw.kind, value: String(value) } : null;
+    if (raw.kind === 'svg' || raw.kind === 'url') return value ? { kind: raw.kind, value: String(value), scale: raw.scale } : null;
     return normalizeIcon(value);
   }
 
@@ -226,7 +225,8 @@
     var footprint = Math.max(20, Math.round(s.footprintDp * unit));
     var height = Math.max(16, Math.round(heightPx > 0 ? heightPx : s.heightDp * unit));
     /* App 的工具栏百分比只放大图标与行高，footprint 恒为 44dp（ToolbarMetrics）。 */
-    var iconScale = height > 0 ? height / Math.max(1, s.heightDp * unit) : 1;
+    var iconScale = Math.max(0.8, Math.min(2, height / Math.max(1, s.heightDp * unit)));
+    height = Math.round(s.heightDp * unit * iconScale);
     var icon = Math.round(s.iconDp * unit * iconScale);
     icon = Math.min(footprint - 4, Math.max(10, Math.min(Math.round(s.iconMaxDp * unit), icon)));
     return {
@@ -246,6 +246,7 @@
   /* 图标 → 内层 HTML。三支：文字图标、可染色（CSS mask）、自带实色（<img> 原样）。 */
   function iconInner(icon, size, fg) {
     if (!icon) return '';
+    size *= Number.isFinite(icon.scale) ? Math.max(0.25, Math.min(2, icon.scale)) : 1;
     if (icon.kind === 'text') {
       return '<span class="kb-tb-label" style="font-size:inherit;line-height:1.15;color:' + esc(fg) + '">' +
         esc(icon.value) + '</span>';
@@ -279,7 +280,7 @@
     var m = ctx.metrics;
     var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(button) : null);
     var active = ctx.activeIds.indexOf(button.id) >= 0;
-    var fg = active ? ctx.colors.active : ctx.colors.icon;
+    var fg = active && (!icon || icon.kind !== 'text') ? ctx.colors.active : ctx.colors.icon;
     var title = button.label + ' · ' + iconHint(icon) + (active ? ' · 已激活' : '');
     var style;
     var inner;
@@ -299,8 +300,7 @@
       ' title="' + esc(title) + '" style="' + style + '">' + inner + '</button>';
   }
 
-  /* 行首/行尾系统按钮：App 里宽度也等于 barHeight（KeyboardPreviewUi 的
-     buttonSize = barHeight），所以比中间那排窄。 */
+  /* 行首/行尾系统按钮与中间按钮使用相同的 44dp footprint。 */
   function edgeButtonHtml(button, ctx) {
     var m = ctx.metrics;
     var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(button) : null);
@@ -309,7 +309,7 @@
       esc(button.label) + '</span>';
     return '<button type="button" class="kb-tb-btn kb-tb-edge" data-kb-tb-btn="' + esc(button.id) + '" tabindex="-1"' +
       ' title="' + esc(button.label + ' · ' + iconHint(icon) + '（App 内固定存在，不可移除）') + '"' +
-      ' style="width:' + m.height + 'px;height:' + m.height + 'px;border-radius:' + m.corner +
+      ' style="width:' + m.footprint + 'px;height:' + m.height + 'px;border-radius:' + m.corner +
       'px;font-size:' + m.label + 'px;flex:0 0 auto;">' + inner + '</button>';
   }
 
@@ -385,16 +385,16 @@
     if (!o.show) return '';
     var m = metrics(o.pxPerDp, o.heightPx);
     var ctx = buildCtx(o, m);
-    var buttons = Array.isArray(o.buttons) && o.buttons.length ? o.buttons : TB.KAWAII_BUTTONS;
+    var buttons = (Array.isArray(o.buttons) ? o.buttons : TB.KAWAII_BUTTONS).filter(function (button) { return button.id !== 'more'; });
     var barBg = o.keyBorder ? 'transparent' : esc(ctx.colors.bar);
     var row = '<div class="kb-tb-row" style="display:flex;align-items:center;justify-content:space-between;' +
       'gap:' + m.gap + 'px;height:' + m.height + 'px;padding:0 ' + m.margin + 'px;box-sizing:border-box;">' +
-      edgeButtonHtml(TB.SYSTEM_BUTTONS.toggle, ctx) +
+      edgeButtonHtml(o.toggleButton || TB.SYSTEM_BUTTONS.toggle, ctx) +
       '<div class="kb-tb-group" style="display:flex;align-items:center;justify-content:space-around;gap:' +
       m.gap + 'px;flex:1 1 auto;min-width:0;height:100%;">' +
       buttons.map(function (b) { return mainButtonHtml(b, ctx); }).join('') +
       '</div>' +
-      edgeButtonHtml(TB.SYSTEM_BUTTONS.hide, ctx) +
+      edgeButtonHtml(o.hideButton || TB.SYSTEM_BUTTONS.hide, ctx) +
       '</div>';
     TB.lastMetrics = m;
     return '<div class="kb-tb-shell" style="border-radius:' + m.corner + 'px;background:' + barBg +
@@ -407,7 +407,11 @@
     var o = opts || {};
     var m = metrics(o.pxPerDp, o.heightPx);
     var ctx = buildCtx(o, m);
-    var statusButtons = Array.isArray(o.statusButtons) && o.statusButtons.length ? o.statusButtons : TB.STATUS_BUTTONS;
+    var seen = new Set();
+    var statusButtons = (Array.isArray(o.statusButtons) ? o.statusButtons : TB.STATUS_BUTTONS).filter(function (button) {
+      if (button.id === 'input_method_options' || seen.has(button.id)) return false;
+      seen.add(button.id); return true;
+    }).concat([TB.STATUS_BUTTONS[TB.STATUS_BUTTONS.length - 1]]);
     var cells = statusButtons.map(function (b) { return statusCellHtml(b, ctx); }).join('');
     var bg = o.keyBorder ? 'transparent' : esc(ctx.colors.statusBg || ctx.colors.bar);
     TB.lastMetrics = m;

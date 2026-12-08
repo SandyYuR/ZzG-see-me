@@ -29,6 +29,13 @@ const VERIFY = process.argv.includes("--verify");
 
 const THEME_META_KEYS = ["name", "isDark", "backgroundImage", "version"];
 const SYMBOL_FILES = ["symbols", "emoji", "kaomoji"];
+const ICON_META_KEYS = ["toolbar_icon_scale", "key_icon_scale", "space_icon_scale", "disabled_categories"];
+const SEARCH_NOTICES = ["emoji-search-LICENSE.txt", "emoji-search-SOURCE.txt"];
+
+function iconMetadata(raw) {
+  return { toolbar_icon_scale: raw.toolbar_icon_scale ?? 1, key_icon_scale: raw.key_icon_scale ?? 1,
+    space_icon_scale: raw.space_icon_scale ?? null, disabled_categories: raw.disabled_categories || [] };
+}
 
 function readJson(p) {
   return JSON.parse(fs.readFileSync(p, "utf8"));
@@ -65,6 +72,8 @@ function collectIconThemePresets() {
   return listJson(dir).map((file) => {
     const raw = readJson(path.join(dir, file));
     return {
+      ...raw,
+      ...iconMetadata(raw),
       file,
       name: raw.name,
       version: raw.version,
@@ -78,8 +87,10 @@ function collectIconThemePresets() {
 function collectSymbolCatalog(kind) {
   const raw = readJson(path.join(ASSETS, "symbols", `${kind}.json`));
   return {
+    ...raw,
     multiLine: !!raw.multiLine,
     groups: (raw.groups || []).map((g) => ({
+      ...g,
       names: { ...(g.names || {}) },
       symbols: [...(g.symbols || [])],
     })),
@@ -115,6 +126,7 @@ function buildBuiltinPresetsJs(themes, iconThemes) {
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   })), null, 2);
   const iconsJson = JSON.stringify(iconThemes.map((t) => ({
+    ...Object.fromEntries(Object.entries(t).filter(([key]) => key !== "file" && key !== "thumbnail_svg")),
     name: t.name, version: t.version, thumbnailSvg: t.thumbnail_svg, icons: t.icons,
   })), null, 2);
   return `${banner("bundled/themes/ + bundled/icon_themes/", `${themes.length} 主题 / ${iconThemes.length} 图标主题`)}
@@ -134,7 +146,7 @@ function buildBuiltinPresetsJs(themes, iconThemes) {
 `;
 }
 
-function buildSymbolDataJs(catalogs) {
+function buildSymbolDataJs(catalogs, emojiSearch) {
   return `${banner("bundled/symbols/", SYMBOL_FILES.map((k) => `${k} ${catalogs[k].groups.length} 组`).join(" / "))}
 
 "use strict";
@@ -143,9 +155,13 @@ function buildSymbolDataJs(catalogs) {
   var DATA = ${JSON.stringify(catalogs, null, 2)};
 
   root.F5A_SYMBOL_DATA = DATA;
+  root.F5A_EMOJI_SEARCH = ${JSON.stringify(emojiSearch)};
   // 浏览器里 window === globalThis;测试沙箱里两者是不同对象,两处都挂。
   var G = typeof globalThis !== "undefined" ? globalThis : root;
-  if (G !== root) G.F5A_SYMBOL_DATA = root.F5A_SYMBOL_DATA;
+  if (G !== root) {
+    G.F5A_SYMBOL_DATA = root.F5A_SYMBOL_DATA;
+    G.F5A_EMOJI_SEARCH = root.F5A_EMOJI_SEARCH;
+  }
 })(typeof window !== "undefined" ? window : globalThis);
 `;
 }
@@ -188,6 +204,9 @@ function diffIconThemePresets(source, produced) {
     ["name", "version"].forEach((k) => {
       if (!Object.is(src[k], got[k])) diffs.push(`图标主题 ${src.name}.${k} 源=${JSON.stringify(src[k])} 产物=${JSON.stringify(got[k])}`);
     });
+    ICON_META_KEYS.forEach((key) => {
+      if (stableStringify(src[key]) !== stableStringify(got[key])) diffs.push(`图标主题 ${src.name}.${key} 不一致`);
+    });
     const srcSvg = src.thumbnail_svg;
     const gotSvg = got.thumbnail_svg;
     if (srcSvg !== gotSvg) diffs.push(`图标主题 ${src.name}.thumbnail_svg 不一致(${srcSvg.length} vs ${String(gotSvg).length} 字符)`);
@@ -206,6 +225,8 @@ function diffIconThemePresets(source, produced) {
 
 function diffSymbolCatalog(kind, source, produced) {
   const diffs = [];
+  const metadata = value => Object.fromEntries(Object.entries(value).filter(([key]) => key !== "groups"));
+  if (stableStringify(metadata(source)) !== stableStringify(metadata(produced))) diffs.push(`${kind} 目录元数据不一致`);
   if (source.multiLine !== produced.multiLine) diffs.push(`${kind}.multiLine 源=${source.multiLine} 产物=${produced.multiLine}`);
   if (source.groups.length !== produced.groups.length) {
     diffs.push(`${kind} 组数 源=${source.groups.length} 产物=${produced.groups.length}`);
@@ -213,6 +234,8 @@ function diffSymbolCatalog(kind, source, produced) {
   }
   source.groups.forEach((g, i) => {
     const got = produced.groups[i];
+    const groupMetadata = value => Object.fromEntries(Object.entries(value).filter(([key]) => key !== "names" && key !== "symbols"));
+    if (stableStringify(groupMetadata(g)) !== stableStringify(groupMetadata(got))) diffs.push(`${kind} 第 ${i + 1} 组元数据不一致`);
     if (stableStringify(g.names) !== stableStringify(got.names)) diffs.push(`${kind} 第 ${i + 1} 组 names 不一致`);
     if (stableStringify(g.symbols) !== stableStringify(got.symbols)) {
       diffs.push(`${kind} 第 ${i + 1} 组 symbols 不一致(${g.symbols.length} vs ${got.symbols.length})`);
@@ -247,6 +270,7 @@ function main() {
 
   const themes = collectThemePresets();
   const iconThemes = collectIconThemePresets();
+  const emojiSearch = readJson(path.join(ASSETS, "symbols", "emoji-search.json"));
   const catalogs = {};
   SYMBOL_FILES.forEach((k) => { catalogs[k] = collectSymbolCatalog(k); });
 
@@ -254,6 +278,7 @@ function main() {
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   }));
   const iconThemePresets = iconThemes.map((t) => ({
+    ...Object.fromEntries(Object.entries(t).filter(([key]) => key !== "file")),
     name: t.name, version: t.version, thumbnail_svg: t.thumbnail_svg, icons: t.icons,
   }));
 
@@ -262,7 +287,9 @@ function main() {
     writeJson("data/icon-theme-presets.json", iconThemePresets);
     SYMBOL_FILES.forEach((k) => writeJson(`data/${k}.json`, catalogs[k]));
     writeText("js/builtin-presets.js", buildBuiltinPresetsJs(themes, iconThemes));
-    writeText("js/symbol-data.js", buildSymbolDataJs(catalogs));
+    writeText("js/symbol-data.js", buildSymbolDataJs(catalogs, emojiSearch));
+    writeJson("data/emoji-search.json", emojiSearch);
+    SEARCH_NOTICES.forEach(name => writeText(`data/${name}`, fs.readFileSync(path.join(ASSETS, "symbols", name), "utf8")));
   }
 
   // 校验:JSON 产物 vs 源
@@ -284,13 +311,19 @@ function main() {
   if (!embedded) diffs.push("缺少 js/builtin-presets.js");
   else {
     diffs.push(...diffThemePresets(themes, embedded.themes.map((t) => ({ ...t, colors: t.colors }))));
-    diffs.push(...diffIconThemePresets(iconThemes, embedded.iconThemes.map((t) => ({ name: t.name, version: t.version, thumbnail_svg: t.thumbnailSvg, icons: t.icons }))));
+    diffs.push(...diffIconThemePresets(iconThemes, embedded.iconThemes.map((t) => ({ ...t, name: t.name, version: t.version, thumbnail_svg: t.thumbnailSvg, icons: t.icons }))));
   }
 
   const embeddedSymbols = readEmbedded("js/symbol-data.js", "F5A_SYMBOL_DATA");
   if (!embeddedSymbols) diffs.push("缺少 js/symbol-data.js");
   else SYMBOL_FILES.forEach((k) => diffs.push(...diffSymbolCatalog(k, catalogs[k], embeddedSymbols[k])));
 
+  if (stableStringify(readProducedJson("data/emoji-search.json")) !== stableStringify(emojiSearch)) diffs.push("表情搜索索引 JSON 不一致");
+  if (stableStringify(readEmbedded("js/symbol-data.js", "F5A_EMOJI_SEARCH")) !== stableStringify(emojiSearch)) diffs.push("内嵌表情搜索索引不一致");
+  SEARCH_NOTICES.forEach(name => {
+    const target = path.join(REPO, "data", name);
+    if (!fs.existsSync(target) || fs.readFileSync(target, "utf8") !== fs.readFileSync(path.join(ASSETS, "symbols", name), "utf8")) diffs.push(`${name} 不一致`);
+  });
   const summary = {
     assets: ASSETS,
     mode: VERIFY ? "verify" : "generate",

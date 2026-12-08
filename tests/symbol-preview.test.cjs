@@ -107,11 +107,78 @@ test('SPEC 对齐当前 SymbolPanelUi 的固定规格，主题圆角与间距另
   if (process.env.FXR_ROOT || process.env.FXR_ASSETS || fs.existsSync(sourcePath)) {
     const src = fs.readFileSync(sourcePath, 'utf8');
     for (const [constant, field] of [['SIDEBAR_WIDTH_DP', 'panelLeftColDp'], ['SIDEBAR_ITEM_HEIGHT_DP', 'groupItemHeightDp'],
-      ['GRID_ITEM_HEIGHT_DP', 'cellHeightDp'], ['BOTTOM_BAR_HEIGHT_DP', 'bottomBarHeightDp'],
+      ['GRID_ITEM_HEIGHT_DP', 'cellHeightDp'], ['GROUP_BAR_HEIGHT_DP', 'bottomBarHeightDp'],
       ['UTILITY_KEY_WIDTH_DP', 'utilityKeyWidthDp'], ['TAB_MIN_WIDTH_DP', 'tabMinWidthDp']]) {
       assert.equal(PV.SPEC[field], Number(src.match(new RegExp(`const val ${constant} = (\\d+)`))[1]));
     }
   }
+});
+
+test('搜索覆盖所有语言组名、当前目录关键词及注释，去重且不返回已删除条目', () => {
+  const { PV } = load();
+  const data = { groups: [{ names: { en: 'Happy', zh: '快乐' }, symbols: ['☺', '☻'] },
+    { names: { zh: '自定义' }, symbols: ['☺', '☆'] }], keywords: { '☆': ['star', '星星'] } };
+  assert.deepEqual(Array.from(PV.searchCatalog(data, ' happy ', {})), ['☺', '☻']);
+  assert.deepEqual(Array.from(PV.searchCatalog(data, '星', {})), ['☆']);
+  assert.deepEqual(Array.from(PV.searchCatalog(data, 'face', { '☺': ['face'], '☻': ['face'], '☹': ['face'] })), ['☺', '☻']);
+  assert.deepEqual(Array.from(PV.searchCatalog(data, '', {})), []);
+});
+
+test('新符号关键词在导入、局部编辑、历史恢复和导出后仍可搜索', () => {
+  const { SP, PV } = load();
+  const raw = { multiLine: false, keywords: { '☆': ['收藏'] }, extension: { version: 3 },
+    groups: [{ names: { zh: '我的' }, symbols: ['☆'], id: 'stable' }] };
+  assert.equal(SP.importText(JSON.stringify(raw), 'emoji.json').ok, true);
+  const st = SP.getState();
+  st.profiles[st.kind].groups[0].names.zh = '改名';
+  const snapshot = SP.snapshot();
+  SP.resetToBuiltin(st.kind);
+  SP.restore(snapshot);
+  const exported = JSON.parse(SP.serializeProfile(SP.getState().profiles[st.kind]));
+  assert.deepEqual(exported.keywords, raw.keywords);
+  assert.deepEqual(exported.extension, raw.extension);
+  assert.equal(exported.groups[0].id, 'stable');
+  assert.deepEqual(Array.from(PV.searchCatalog(exported, '收藏')), ['☆']);
+});
+
+test('天鹅面板保留固定尺寸，窄高面板压缩导航且搜索不改变原始目录', () => {
+  const { PV, SP, doc } = load();
+  SP.getState().kind = 'emoji';
+  SP.getState().profiles.emoji = { groups: [{ names: { zh: '收藏' }, symbols: ['☆', '★'] }], keywords: { '☆': ['star'] } };
+  const root = host(doc);
+  const result = PV.render(root, opts({ panelStyle: 'swan', width: 320, height: 100, query: 'star' }));
+  assert.equal(result.panel.style.height, '100px');
+  assert.equal(result.leftCol.style.height, '20px');
+  assert.equal(result.columns, 8);
+  assert.equal(result.cells.length, 1);
+  assert.equal(result.cells[0].style.height, '38px');
+  assert.equal(result.panel.children[0], result.leftCol);
+  assert.equal(result.panel.children.at(-1).className, 'sym-pv-swan-footer');
+  assert.equal(SP.getState().profiles.emoji.groups[0].symbols.length, 2);
+  const empty = PV.render(root, opts({ panelStyle: 'swan', query: '不存在' }));
+  assert.equal(empty.cells.length, 0);
+  assert.equal(empty.rightCol.querySelector('.sym-pv-empty').textContent, '没有匹配的条目');
+});
+
+test('底栏和天鹅横滑切组保留纵向滚动与首尾边界', () => {
+  const { PV, doc } = load();
+  assert.equal(PV.swipeGroup(2, 4, -80, 5, 32), 3);
+  assert.equal(PV.swipeGroup(3, 4, -80, 5, 32), 3);
+  assert.equal(PV.swipeGroup(0, 4, 80, 5, 32), 0);
+  assert.equal(PV.swipeGroup(2, 4, -20, 1, 32), 2);
+  assert.equal(PV.swipeGroup(2, 4, -80, 75, 32), 2);
+  let selected = -1;
+  const result = PV.render(host(doc), opts({ panelStyle: 'swan', onSelectGroup: (_, i) => selected = i }));
+  result.rightCol.handlers.pointerdown[0]({ clientX: 200, clientY: 10, pointerId: 1, button: 0 });
+  result.rightCol.handlers.pointerup[0]({ clientX: 100, clientY: 10, pointerId: 1 });
+  assert.equal(selected, 1);
+});
+
+test('天鹅颜文字按字体宽度选择连续三列、两列或单列', () => {
+  const { PV } = load();
+  const rows = PV.kaomojiRows(['a', 'b', 'c', 'medium', 'medium', 'verylong'], 300,
+    text => ({ a: 20, b: 25, c: 30, medium: 120, verylong: 290 })[text], 8);
+  assert.deepEqual(Array.from(rows, r => Array.from(r)), [['a', 'b', 'c'], ['medium', 'medium'], ['verylong']]);
 });
 
 test('dp 换算:unit=36 时 1dp=1px,unit 变化按比例缩放', () => {
@@ -156,9 +223,9 @@ test('分组显示名与左侧编辑列表同一口径(走 SP.groupDisplayNames)
   });
   /* 第一组就是内置 symbols 的第一组 */
   assert.equal(groups[0].name, '英文标点');
-  assert.equal(groups[0].count, 130);
-  /* 条目原样带出来（渲染要用） */
-  assert.equal(groups[0].symbols[0], '1');
+  assert.equal(groups[0].count, data.groups[0].symbols.length);
+  /* 条目原样带出来（渲染要用），不依赖上游目录的排序。 */
+  assert.equal(groups[0].symbols[0], data.groups[0].symbols[0]);
 });
 
 test('三类内置数据保留兼容标记与默认列数', () => {
@@ -283,7 +350,7 @@ test('渲染:GridLayoutManager 固定列宽，末行不足六格仍保持原列�
     assert.equal(c.style.color, 'rgb(241, 222, 220)');
   });
   /* 首格内容就是该组第一条符号 */
-  assert.equal(out.cells[0].children[0].textContent, '1');
+  assert.equal(out.cells[0].children[0].textContent, out.groups[0].symbols[0]);
   SP.getState().kind = 'symbols';
 });
 

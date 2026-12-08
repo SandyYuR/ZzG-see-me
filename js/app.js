@@ -267,6 +267,22 @@
     "keyShadowColor", "popupBackgroundColor", "popupTextColor", "spaceBarColor", "dividerColor",
     "clipboardEntryColor", "genericActiveBackgroundColor", "genericActiveForegroundColor"
   ];
+  const themeOptionalColorLabels = {
+    keyAltTextColor: "普通键副文字", keyIconColor: "普通键图标",
+    altKeyIconColor: "功能键图标", accentKeyIconColor: "强调键图标",
+    spaceKeyTextColor: "空格键文字", spaceKeyIconColor: "空格键图标",
+    backspaceKeyTextColor: "退格键文字", backspaceKeyIconColor: "退格键图标"
+  };
+  const themeBooleanFields = {
+    candidateBarUsesNinePatch: ["候选栏使用点九", true],
+    floatingCandidatesUseNinePatch: ["悬浮候选使用点九", true],
+    standaloneBarBackground: ["工具栏独立背景", false],
+    barUsesSurfaceImage: ["工具栏使用表面贴图", true]
+  };
+  const themeBindingFields = {
+    boundKeyboardLayout: "绑定键盘布局", boundSoundSet: "绑定音效集",
+    boundIconTheme: "绑定图标主题", boundFontSet: "绑定字体集"
+  };
   const themeColorLabels = {
     backgroundColor: "页面底色",
     barColor: "工具栏颜色",
@@ -533,14 +549,14 @@
   }
 
   // ── Icon Theme ──
-  // Slot catalog mirrors IconTheme.kt ALL_SLOTS (114 entries on the App side):
-  // KEY_SLOTS 34 + LETTER_SLOTS 26 + NUMPAD_KEY_SLOTS 20 + TOOLBAR_SLOTS 26 + SYSTEM_SLOTS 8.
+  // Slot catalog mirrors IconTheme.kt ALL_SLOTS; checked against the App source.
   const iconThemeKeyboardSlots = [
     "keys.capslock.none", "keys.capslock.once", "keys.capslock.lock",
     "keys.backspace",
     "keys.return.default", "keys.return.go", "keys.return.search",
     "keys.return.send", "keys.return.next", "keys.return.previous", "keys.return.done",
     "keys.language", "keys.language_ascii", "keys.space", "keys.comma", "keys.period",
+    "keys.semicolon", "keys.semicolon_alt", "keys.slash", "keys.left_bracket", "keys.right_bracket",
     "keys.numpad", "keys.emoji", "keys.symbols", "keys.unicode",
     "keys.pageup", "keys.pagedown",
     "keys.cursor_up", "keys.cursor_down", "keys.cursor_left", "keys.cursor_right",
@@ -548,8 +564,9 @@
   ];
 
   const iconThemeTextEditorSlots = [
-    "text_editor.select_all", "text_editor.cut", "text_editor.copy",
-    "text_editor.paste", "text_editor.backspace", "text_editor.layout"
+    "text_editor.select_all", "text_editor.select", "text_editor.select_locked", "text_editor.cut", "text_editor.copy",
+    "text_editor.paste", "text_editor.home", "text_editor.end", "text_editor.space", "text_editor.return",
+    "text_editor.backspace", "text_editor.layout"
   ];
 
   const iconThemeLetterSlots = "abcdefghijklmnopqrstuvwxyz".split("").map((c) => `keys.letter.${c}`);
@@ -564,12 +581,13 @@
 
   const iconThemeToolbarSlots = [
     "toolbar.undo", "toolbar.redo", "toolbar.cursor_move",
-    "toolbar.floating_toggle", "toolbar.split_keyboard", "toolbar.clipboard",
-    "toolbar.ai_assistant", "toolbar.js_tools", "toolbar.more",
+    "toolbar.floating_toggle", "toolbar.floating_toggle_active", "toolbar.split_keyboard", "toolbar.split_keyboard_active", "toolbar.clipboard",
+    "toolbar.ai_assistant", "toolbar.js_tools", "toolbar.js_app.youdao_translate", "toolbar.js_app.bilibili_translate",
+    "toolbar.voice_input", "toolbar.voice_input_active", "toolbar.more",
     "toolbar.language_switch", "toolbar.language_switch_ascii",
     "toolbar.theme", "toolbar.theme_toggle", "toolbar.random_theme", "toolbar.icon_theme",
     "toolbar.input_method_options", "toolbar.switch_input_method", "toolbar.rime_schema_menu",
-    "toolbar.reload_config", "toolbar.virtual_keyboard", "toolbar.one_handed_keyboard",
+    "toolbar.reload_config", "toolbar.virtual_keyboard", "toolbar.one_handed_keyboard", "toolbar.one_handed_keyboard_active",
     "toolbar.browse_user_data", "toolbar.settings_global",
     "toolbar.settings_ime", "toolbar.edit_layout", "toolbar.edit_fontset"
   ];
@@ -622,6 +640,51 @@
     return slot.startsWith("keys.") || slot.startsWith("text_editor.");
   }
 
+  function normalizeIconThemeMetadata(raw = {}) {
+    const scale = (camel, snake, fallback) => {
+      const value = raw[camel] !== undefined ? raw[camel] : raw[snake];
+      return value == null ? fallback : Number.isFinite(Number(value)) ? Number(value) : fallback;
+    };
+    const disabled = raw.disabledCategories ?? raw.disabled_categories;
+    const known = new Set(["id", "name", "author", "version", "builtin", "sourceLabel", "thumbnailSvg", "thumbnail_svg", "icons",
+      "file", "toolbarIconScale", "toolbar_icon_scale", "keyIconScale", "key_icon_scale", "spaceIconScale", "space_icon_scale",
+      "disabledCategories", "disabled_categories", "iconThemeExtra", "imeIconMetadataIncomplete"]);
+    const extra = { ...(raw.iconThemeExtra || {}) };
+    Object.keys(raw).forEach(key => { if (!known.has(key)) extra[key] = deepClone(raw[key]); });
+    return {
+      toolbarIconScale: scale("toolbarIconScale", "toolbar_icon_scale", 1),
+      keyIconScale: scale("keyIconScale", "key_icon_scale", 1),
+      spaceIconScale: scale("spaceIconScale", "space_icon_scale", null),
+      disabledCategories: Array.isArray(disabled) ? [...new Set(disabled.filter(value => typeof value === "string"))] : [],
+      iconThemeExtra: extra
+    };
+  }
+
+  function serializeIconThemeMetadata(theme, fileFormat = false) {
+    const meta = normalizeIconThemeMetadata(theme);
+    return fileFormat ? {
+      ...meta.iconThemeExtra, toolbar_icon_scale: meta.toolbarIconScale, key_icon_scale: meta.keyIconScale,
+      space_icon_scale: meta.spaceIconScale, disabled_categories: meta.disabledCategories
+    } : {
+      ...meta.iconThemeExtra, toolbarIconScale: meta.toolbarIconScale, keyIconScale: meta.keyIconScale,
+      spaceIconScale: meta.spaceIconScale, disabledCategories: meta.disabledCategories
+    };
+  }
+
+  function iconThemeCategoryForSlot(slot) {
+    if (slot.startsWith("keys.letter.")) return "letters";
+    if (slot.startsWith("toolbar.")) return "toolbar";
+    if (slot.startsWith("system.")) return "system";
+    return "function_keys";
+  }
+
+  function iconThemeScaleForSlot(slot, theme = currentIconThemeEntry()) {
+    const meta = normalizeIconThemeMetadata(theme || {});
+    const scale = slot === "keys.space" ? meta.spaceIconScale ?? meta.keyIconScale
+      : slot.startsWith("keys.") || slot.startsWith("text_editor.") ? meta.keyIconScale : meta.toolbarIconScale;
+    return Math.min(2, Math.max(0.25, scale));
+  }
+
   function createDefaultIconTheme(name = "Default") {
     return {
       id: "builtin-default",
@@ -665,6 +728,7 @@
     previewKbToolbarExtra: "",
     previewOrientation: "auto",
     previewSymbolStyle: "sidebar",
+    previewSymbolQuery: "",
     suppressLayoutJsonInput: false,
     wasmReady: false,
     wasmInitPromise: null,
@@ -831,6 +895,8 @@
         builtin: !!theme?.builtin,
         isDark: !!theme?.isDark,
         colors: normalizeThemeColors(theme?.colors || {}),
+        themeFields: theme?.themeFields || {},
+        themeArchive: theme?.themeArchive || null,
         backgroundImage: String(theme?.backgroundImage || ""),
         backgroundImageObject: stripDraftBackgroundObject(theme?.backgroundImageObject)
       }));
@@ -867,7 +933,7 @@
   }
 
   function normalizeThemeColors(raw) {
-    const out = {};
+    const out = { ...raw };
     themeColorTokens.forEach((token) => {
       const source = raw && Object.prototype.hasOwnProperty.call(raw, token) ? raw[token] : defaultThemeColors[token];
       const normalized = normalizeColorValue(source);
@@ -876,6 +942,13 @@
     // 水波纹颜色是可选 token（app 端 Theme.Custom.waterRippleColor: Int?），
     // 未设置（null）时由 app 按阴影色/键盘底色对比度自动计算
     out.waterRippleColor = normalizeColorValue(raw?.waterRippleColor);
+    Object.keys(themeOptionalColorLabels).forEach((token) => {
+      if (Object.prototype.hasOwnProperty.call(raw || {}, token)) {
+        const normalized = normalizeColorValue(raw[token]);
+        if (raw[token] != null && normalized == null) throw new Error(token + " 颜色格式无效");
+        out[token] = normalized;
+      }
+    });
     return out;
   }
 
@@ -922,9 +995,17 @@
   }
 
   function resolveThemeTokenColor(token) {
-    if (!themeColorTokens.includes(token)) return normalizeColorValue(defaultThemeColors.backgroundColor) || 0;
-    const theme = currentThemeEntry();
-    return normalizeColorValue(theme?.colors?.[token]) ?? normalizeColorValue(defaultThemeColors[token]) ?? 0;
+    const fallbacks = {
+      keyAltTextColor: "altKeyTextColor", keyIconColor: "keyTextColor",
+      altKeyIconColor: "altKeyTextColor", accentKeyIconColor: "accentKeyTextColor",
+      spaceKeyTextColor: "keyTextColor", spaceKeyIconColor: "keyIconColor",
+      backspaceKeyTextColor: "altKeyTextColor", backspaceKeyIconColor: "altKeyIconColor"
+    };
+    if (!themeColorTokens.includes(token) && !Object.hasOwn(fallbacks, token)) return normalizeColorValue(defaultThemeColors.backgroundColor) ?? 0;
+    const value = normalizeColorValue(currentThemeEntry()?.colors?.[token]);
+    if (value != null) return value;
+    if (fallbacks[token]) return resolveThemeTokenColor(fallbacks[token]);
+    return normalizeColorValue(defaultThemeColors[token]) ?? 0;
   }
 
   // 水波纹颜色：theme.colors.waterRippleColor 为 null 时按 app 的
@@ -990,7 +1071,12 @@
     const monetRef = typeof key?.[monetKey] === "string" ? key[monetKey].trim() : "";
     if (monetRef.startsWith("theme:")) {
       const token = monetRef.slice("theme:".length);
-      if (themeColorTokens.includes(token)) return resolveThemeTokenColor(token);
+      if (themeColorTokens.includes(token) || Object.hasOwn(themeOptionalColorLabels, token)) {
+        if (key?.type === "BackspaceKey" && token === "altKeyTextColor" && currentThemeEntry()?.colors?.backspaceKeyTextColor != null) return resolveThemeTokenColor("backspaceKeyTextColor");
+        if (key?.type === "BackspaceKey" && token === "altKeyIconColor" && currentThemeEntry()?.colors?.backspaceKeyIconColor != null) return resolveThemeTokenColor("backspaceKeyIconColor");
+        if (token === "altKeyTextColor" && key?.__previewHasLetterSurface) return resolveThemeTokenColor("keyAltTextColor");
+        return resolveThemeTokenColor(token);
+      }
     }
     const custom = normalizeColorValue(key?.[customKey]);
     if (custom != null) return custom;
@@ -1006,6 +1092,11 @@
     const isSpace = variant.includes("space-key");
     const isLayoutSwitch = key?.type === "LayoutSwitchKey" || key?.type === "LayerSwitchKey";
     const isReturn = key?.type === "ReturnKey";
+    const isBackspace = key?.type === "BackspaceKey";
+    const textToken = isSpace ? "spaceKeyTextColor" : isBackspace ? "backspaceKeyTextColor" : isAccent ? "accentKeyTextColor" : isAlt ? "altKeyTextColor" : "keyTextColor";
+    const altToken = isBackspace ? "backspaceKeyTextColor" : isSpace ? (currentThemeEntry()?.colors?.spaceKeyTextColor != null ? "spaceKeyTextColor" : "keyAltTextColor") : isAccent ? "accentKeyTextColor" : isAlt ? "altKeyTextColor" : "keyAltTextColor";
+    const iconToken = isSpace ? "spaceKeyIconColor" : isBackspace ? "backspaceKeyIconColor" : isAccent ? "accentKeyIconColor" : isAlt ? "altKeyIconColor" : "keyIconColor";
+    const iconCss = argbToCss(resolveKeyColorValue(key, "textColor", "textColorMonet", resolveThemeTokenColor(iconToken)));
     if (!borderEnabled) {
       const backgroundColor = isSpace
         ? resolveThemeTokenColor("spaceBarColor")
@@ -1016,18 +1107,13 @@
         : isAccent
           ? resolveKeyColorValue(key, "backgroundColor", "backgroundColorMonet", resolveThemeTokenColor("accentKeyBackgroundColor"))
         : resolveThemeTokenColor("keyboardColor");
-      const fallbackText = isAccent
-        ? resolveThemeTokenColor("accentKeyTextColor")
-        : isLayoutSwitch
-          ? resolveThemeTokenColor("altKeyTextColor")
-        : isAlt
-          ? resolveThemeTokenColor("altKeyTextColor")
-          : resolveThemeTokenColor("keyTextColor");
-      const fallbackAltText = resolveThemeTokenColor("altKeyTextColor");
+      const fallbackText = resolveThemeTokenColor(textToken);
+      const fallbackAltText = resolveThemeTokenColor(altToken);
       const textColor = resolveKeyColorValue(key, "textColor", "textColorMonet", fallbackText);
       const altTextColor = resolveKeyColorValue(key, "altTextColor", "altTextColorMonet", fallbackAltText);
       return {
         backgroundCss: argbToCss(backgroundColor),
+        iconCss,
         textCss: argbToCss(isReturn ? resolveThemeTokenColor("accentKeyTextColor") : textColor),
         altTextCss: argbToCss(altTextColor),
         borderCss: argbToCss(backgroundColor)
@@ -1040,12 +1126,8 @@
         : isAlt
           ? resolveThemeTokenColor("altKeyBackgroundColor")
           : resolveThemeTokenColor("keyBackgroundColor");
-    const fallbackText = isAccent
-      ? resolveThemeTokenColor("accentKeyTextColor")
-      : isAlt
-        ? resolveThemeTokenColor("altKeyTextColor")
-        : resolveThemeTokenColor("keyTextColor");
-    const fallbackAltText = resolveThemeTokenColor("altKeyTextColor");
+    const fallbackText = resolveThemeTokenColor(textToken);
+    const fallbackAltText = resolveThemeTokenColor(altToken);
     const backgroundColor = resolveKeyColorValue(key, "backgroundColor", "backgroundColorMonet", fallbackBackground);
     const textColor = resolveKeyColorValue(key, "textColor", "textColorMonet", fallbackText);
     const altTextColor = resolveKeyColorValue(key, "altTextColor", "altTextColorMonet", fallbackAltText);
@@ -1054,6 +1136,7 @@
       : backgroundColor;
     return {
       backgroundCss: argbToCss(backgroundColor),
+      iconCss,
       textCss: argbToCss(textColor),
       altTextCss: argbToCss(altTextColor),
       borderCss: argbToCss(borderColor)
@@ -1160,10 +1243,11 @@
     const appThemes = APP_ICON_THEME_PRESETS.map((preset) => ({
       id: `app-icon-${preset.name}`,
       name: preset.name,
-      author: "",
+      author: preset.author || "",
       version: Number(preset.version) || 1,
       builtin: true,
       sourceLabel: "输入法内置",
+      ...normalizeIconThemeMetadata(preset),
       thumbnailSvg: preset.thumbnailSvg || null,
       icons: deepClone(preset.icons || {})
     }));
@@ -1427,6 +1511,7 @@
   function serializeCurrentTheme() {
     const theme = currentThemeEntry();
     return {
+      ...deepClone(theme.themeFields || {}),
       name: theme.name,
       builtin: !!theme.builtin,
       isDark: !!theme.isDark,
@@ -1441,13 +1526,62 @@
 
   // 展开为 app 扁平颜色字段；waterRippleColor 为 null（自动）时省略，交给 app 端默认
   function buildAppThemeColorFields(colors) {
-    const flat = {};
+    const flat = { ...colors };
     themeColorTokens.forEach((token) => {
       flat[token] = colors?.[token];
     });
     const ripple = normalizeColorValue(colors?.waterRippleColor);
     if (ripple != null) flat.waterRippleColor = ripple;
+    else delete flat.waterRippleColor;
     return flat;
+  }
+
+  function buildAppThemeDefinition(theme) {
+    return {
+      ...buildAppThemeColorFields(theme.colors),
+      ...deepClone(theme.themeFields || {}),
+      name: theme.name, isDark: !!theme.isDark, version: APP_THEME_VERSION,
+      backgroundImage: theme.backgroundImageObject ? stripDraftBackgroundObject(theme.backgroundImageObject) : null
+    };
+  }
+
+  function extractThemeFields(raw) {
+    const fields = deepClone(raw);
+    ["name", "isDark", "version", "builtin", "backgroundImage", "colors",
+      ...themeColorTokens, ...Object.keys(themeOptionalColorLabels), "waterRippleColor"].forEach((key) => { delete fields[key]; });
+    Object.keys(themeBooleanFields).forEach((key) => {
+      if (Object.prototype.hasOwnProperty.call(fields, key) && typeof fields[key] !== "boolean") throw new Error(key + " 必须是布尔值");
+    });
+    Object.keys(themeBindingFields).forEach((key) => {
+      if (fields[key] != null && typeof fields[key] !== "string") throw new Error(key + " 必须是文本或 null");
+    });
+    collectThemeSurfacePaths(fields); // Validate the known image maps before changing the document.
+    return fields;
+  }
+
+  function collectThemeSurfacePaths(fields = {}) {
+    const paths = [];
+    const objectMap = (value, label) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(label + " 必须是对象");
+      return Object.entries(value);
+    };
+    const imagePath = (value, label) => {
+      if (typeof value !== "string" || !value.trim()) throw new Error(label + " 必须是非空图片路径");
+      paths.push(value);
+    };
+    if (fields.surfaceImages !== undefined) objectMap(fields.surfaceImages, "surfaceImages").forEach(([role, path]) => imagePath(path, role));
+    if (fields.keySurfaceImages !== undefined) objectMap(fields.keySurfaceImages, "keySurfaceImages").forEach(([key, images]) => {
+      objectMap(images, "keySurfaceImages." + key);
+      ["normal", "pressed"].forEach((state) => { if (images[state] != null) imagePath(images[state], key + "." + state); });
+      ["preserveArt", "joinLeft", "joinRight"].forEach((flag) => {
+        if (images[flag] !== undefined && typeof images[flag] !== "boolean") throw new Error(key + "." + flag + " 必须是布尔值");
+      });
+    });
+    return [...new Set(paths)];
+  }
+
+  function copyThemeCompatibilityState(theme) {
+    return { themeFields: deepClone(theme.themeFields || {}), themeArchive: theme.themeArchive ? deepClone(theme.themeArchive) : null };
   }
 
   function syncThemeJsonFromState() {
@@ -1468,6 +1602,7 @@
     const cropRotation = normalizeThemeBackgroundRotation(raw.cropRotation);
     const blurRadius = clampNumber(raw.blurRadius, 0, 25, 0);
     return {
+      ...deepClone(raw),
       croppedFilePath,
       srcFilePath,
       brightness,
@@ -1958,31 +2093,36 @@
     registerThemeAssetPath(spec.srcFilePath, url);
   }
 
+  function themeDraftAssetIds(theme) {
+    return [draftBackgroundAssetId(theme), ...Object.values(theme?.themeArchive?.assets || {})].filter(Boolean);
+  }
+
   function draftBackgroundAssetId(theme) {
     if (!theme.backgroundImageObject && !theme.backgroundImage) return "";
     return state.draftAssetIdByUrl.get(theme.backgroundImage) || (theme.backgroundImage ? "" : theme.backgroundAssetId || "");
   }
 
   function collectRetainedDraftAssetIds() {
-    const ids = new Set(state.themeCatalog.map(draftBackgroundAssetId).filter(Boolean));
+    const ids = new Set(state.themeCatalog.flatMap(themeDraftAssetIds));
     const snapshots = [...history.undoStack, ...history.redoStack];
     try { snapshots.push(localStorage.getItem(DRAFT_KEY)); } catch (_) {}
     snapshots.forEach((raw) => {
-      try { JSON.parse(raw)?.themes?.forEach((t) => { if (t.backgroundAssetId) ids.add(t.backgroundAssetId); }); } catch (_) {}
+      try { JSON.parse(raw)?.themes?.forEach((t) => themeDraftAssetIds(t).forEach((id) => ids.add(id))); } catch (_) {}
     });
     // 多张图片同时保存时，新资源也不能被另一笔事务清理。
     state.draftAssetById.forEach((asset, id) => { if (asset.pending) ids.add(id); });
     return [...ids];
   }
 
-  function registerDraftBackgroundAsset(url, blob) {
+  function registerDraftBackgroundAsset(url, blob, kind = "background") {
     if (state.draftAssetIdByUrl.has(url)) return;
     const id = generateUuidString();
     const asset = { url, pending: true, error: "" };
     state.draftAssetIdByUrl.set(url, id);
     state.draftAssetById.set(id, asset);
     updateDraftSaveStatus();
-    window.F5aDraftAssets.save(id, blob, collectRetainedDraftAssetIds()).then(() => {
+    const save = kind === "theme-resource" ? window.F5aDraftAssets.saveThemeResource : window.F5aDraftAssets.save;
+    Promise.resolve().then(() => save(id, blob, collectRetainedDraftAssetIds())).then(() => {
       asset.pending = false;
       // 启动读取期间不覆盖磁盘草稿；启动完成后保存当前文档。
       if (history.started) saveDraftNow();
@@ -1994,13 +2134,13 @@
   }
 
   function updateDraftSaveStatus() {
-    const assets = state.themeCatalog.map(draftBackgroundAssetId).filter(Boolean).map((id) => state.draftAssetById.get(id));
+    const assets = state.themeCatalog.flatMap(themeDraftAssetIds).map((id) => state.draftAssetById.get(id));
     const failed = assets.find((asset) => !asset || asset.error);
     const missingImage = state.themeCatalog.some((theme) => theme.backgroundImageObject && !theme.backgroundImage && !resolveThemeAssetUrl(theme.backgroundImageObject));
     if (assets.some((asset) => asset?.pending)) {
-      setStatus("draft-save-status", "正在保存背景图片，请稍候再关闭页面", "");
+      setStatus("draft-save-status", "正在保存主题资源，请稍候再关闭页面", "");
     } else if (failed || missingImage || assets.some((asset) => !asset)) {
-      setStatus("draft-save-status", `图片草稿未保存：${failed?.error || "图片资源缺失，请重新导入"}。请及时导出文件`, "err");
+      setStatus("draft-save-status", `主题资源草稿未保存：${failed?.error || "资源缺失，请重新导入"}。请及时导出完整包`, "err");
     } else {
       setStatus("draft-save-status", "浏览器草稿已保存", "ok");
     }
@@ -2065,33 +2205,41 @@
     return {
       name: themeName,
       isDark: !!themeObj.isDark,
-      colors: normalizeThemeColors(colorsSource),
+      themeFields: extractThemeFields(themeObj),
+      colors: normalizeThemeColors(nestedColors ? colorsSource : Object.fromEntries(
+        [...themeColorTokens, ...Object.keys(themeOptionalColorLabels), "waterRippleColor"]
+          .filter((key) => Object.prototype.hasOwnProperty.call(colorsSource, key)).map((key) => [key, colorsSource[key]]))),
       backgroundImage: typeof themeObj.backgroundImage === "string" ? themeObj.backgroundImage : "",
       backgroundImageObject: normalizeThemeBackgroundImageObject(themeObj.backgroundImage)
     };
   }
 
   function addImportedThemeEntry(themeData, sourceLabel = "已导入主题") {
-    const imported = {
-      id: `custom-${Math.random().toString(36).slice(2, 10)}`,
-      name: nextCustomThemeName(themeData.name || "Imported Theme"),
-      builtin: false,
-      isDark: !!themeData.isDark,
-      colors: normalizeThemeColors(themeData.colors),
-      backgroundImage: typeof themeData.backgroundImage === "string" ? themeData.backgroundImage : "",
-      backgroundImageObject: themeData.backgroundImageObject ? deepClone(themeData.backgroundImageObject) : null
-    };
-    if (imported.backgroundImageObject && imported.backgroundImage.startsWith("blob:")) {
-      registerThemeAssetForBackground(imported.backgroundImageObject, imported.backgroundImage);
-    }
-    state.themeCatalog.unshift(imported);
-    state.selectedThemeId = imported.id;
+    const sources = themeData.bundleThemes || [themeData];
+    const occupied = new Set(state.themeCatalog.map((item) => item.name));
+    const imported = sources.map((source) => {
+      const base = source.name || "Imported Theme";
+      let name = base;
+      let index = 2;
+      while (occupied.has(name)) name = base + " (" + index++ + ")";
+      occupied.add(name);
+      return {
+        ...copyThemeCompatibilityState(source),
+        id: "custom-" + generateUuidString(), name, builtin: false, isDark: !!source.isDark,
+        colors: normalizeThemeColors(source.colors),
+        backgroundImage: typeof source.backgroundImage === "string" ? source.backgroundImage : "",
+        backgroundImageObject: source.backgroundImageObject ? deepClone(source.backgroundImageObject) : null
+      };
+    });
+    imported.forEach((theme) => registerThemeAssetForBackground(theme.backgroundImageObject, theme.backgroundImage));
+    state.themeCatalog.unshift(...imported);
+    state.selectedThemeId = imported[0].id;
     renderThemeList();
     renderThemeEditor();
     syncThemeJsonFromState();
     syncLayoutUiFromState();
-    setStatus("theme-editor-status", `${sourceLabel}：${imported.name}`, "ok");
-    return imported;
+    setStatus("theme-editor-status", sourceLabel + "：" + imported.map((item) => item.name).join("、"), "ok");
+    return imported[0];
   }
 
   function renderThemeSupplementPreview() {
@@ -2119,9 +2267,18 @@
       buildBackgroundItem("剪贴板项", "Clipboard", resolveThemeTokenColor("clipboardEntryColor")),
       buildBackgroundItem("激活态", "Active", resolveThemeTokenColor("genericActiveBackgroundColor"))
     ];
-    if (leftRoot) leftRoot.innerHTML = items.slice(0, 4).join("");
+    const surfaces = currentThemeEntry()?.themeFields?.surfaceImages || {};
+    const skinSamples = ["PREEDIT", "CANDIDATE", "CANDIDATE_HIGHLIGHT"].some(slot => surfaces[slot])
+      ? '<div class="theme-skin-samples"><span class="hint">贴图样例：编码、候选与选中</span>' + [
+          ["PREEDIT", "ni hao", "keyTextColor", false],
+          ["CANDIDATE", "你好 · 你号 · 拟好", "candidateTextColor", false],
+          ["CANDIDATE", "你好", "genericActiveForegroundColor", true]
+        ].map(([role, label, token, selected]) => '<div class="theme-skin-sample" data-theme-sample="' + role +
+          '" data-selected="' + selected + '" style="background:' + argbToCss(resolveThemeTokenColor(selected ? "genericActiveBackgroundColor" : "barColor")) +
+          ';color:' + argbToCss(resolveThemeTokenColor(token)) + '">' + label + '</div>').join("") + '</div>' : '';
+    if (leftRoot) leftRoot.innerHTML = items.slice(0, 4).join("") + skinSamples;
     if (rightRoot) rightRoot.innerHTML = items.slice(4, 8).join("");
-    if (mobileRoot) mobileRoot.innerHTML = items.join("");
+    if (mobileRoot) mobileRoot.innerHTML = items.join("") + skinSamples;
     requestAnimationFrame(() => {
       balanceThemeSideHeights();
       syncPreviewBlurMaskGeometry();
@@ -2732,6 +2889,7 @@
     const editable = !!theme && !theme.builtin;
     setThemeJsonEditable(editable);
     renderThemeBackgroundEditor();
+    renderThemeCompatibilityControls(theme, editable);
     const rows = el("theme-color-rows");
     if (!rows) return;
     rows.hidden = !editable;
@@ -2880,6 +3038,81 @@
       });
     }
     syncThemeJsonHeight();
+  }
+
+  function renderThemeCompatibilityControls(theme, editable) {
+    const card = el("theme-compatibility-card");
+    const colors = el("theme-extended-colors");
+    const fields = el("theme-extension-fields");
+    if (!card || !colors || !fields) return;
+    card.hidden = !editable;
+    if (!editable) { colors.innerHTML = ""; fields.innerHTML = ""; return; }
+    const optionalFallback = {
+      keyAltTextColor: "altKeyTextColor", keyIconColor: "keyTextColor",
+      altKeyIconColor: "altKeyTextColor", accentKeyIconColor: "accentKeyTextColor",
+      spaceKeyTextColor: "keyTextColor", spaceKeyIconColor: "keyIconColor",
+      backspaceKeyTextColor: "altKeyTextColor", backspaceKeyIconColor: "altKeyIconColor"
+    };
+    const sync = () => {
+      renderThemeList();
+      syncThemeJsonFromState();
+      renderThemeSupplementPreview();
+      syncLayoutUiFromState();
+    };
+    colors.innerHTML = Object.entries(themeOptionalColorLabels).map(([token, label]) => {
+      const inherited = theme.colors[token] == null;
+      return '<div class="theme-color-row" data-optional-color="' + token + '">' +
+        '<label>' + escapeHtml(label) + '</label><div class="theme-color-inputs">' +
+        '<label><input class="theme-color-inherit" type="checkbox" ' + (inherited ? 'checked' : '') + '> 继承</label>' +
+        '<input class="theme-color-input" type="text" aria-label="' + escapeAttr(label + ' ARGB') + '" placeholder="#AARRGGBB" value="' +
+        (inherited ? '' : toArgbHex(theme.colors[token])) + '" ' + (inherited ? 'readonly' : '') + '></div></div>';
+    }).join("");
+    colors.querySelectorAll(".theme-color-row").forEach((row) => {
+      const token = row.dataset.optionalColor;
+      const inherit = row.querySelector(".theme-color-inherit");
+      const input = row.querySelector(".theme-color-input");
+      inherit.addEventListener("change", () => {
+        theme.colors[token] = inherit.checked ? null : (theme.colors[optionalFallback[token]] ?? theme.colors.keyTextColor);
+        input.readOnly = inherit.checked;
+        input.value = inherit.checked ? "" : toArgbHex(theme.colors[token]);
+        sync();
+      });
+      input.addEventListener("change", () => {
+        const color = normalizeColorValue(input.value.trim());
+        if (color == null) {
+          setStatus("theme-editor-status", themeOptionalColorLabels[token] + " 颜色格式无效；勾选继承可恢复默认", "err");
+          return;
+        }
+        theme.colors[token] = color;
+        inherit.checked = false;
+        input.readOnly = false;
+        sync();
+      });
+    });
+    const themeFields = theme.themeFields || (theme.themeFields = {});
+    fields.innerHTML = Object.entries(themeBooleanFields).map(([key, [label, fallback]]) =>
+      '<div class="form-row"><label><input type="checkbox" data-theme-flag="' + key + '" ' +
+      ((themeFields[key] ?? fallback) ? 'checked' : '') + '> ' + escapeHtml(label) + '</label></div>'
+    ).join("") + Object.entries(themeBindingFields).map(([key, label]) =>
+      '<div class="form-row"><label for="theme-field-' + key + '">' + escapeHtml(label) + '</label>' +
+      '<input type="text" id="theme-field-' + key + '" data-theme-binding="' + key + '" value="' +
+      escapeAttr(themeFields[key] ?? '') + '" placeholder="未绑定"></div>'
+    ).join("");
+    fields.querySelectorAll("[data-theme-flag]").forEach((input) => input.addEventListener("change", () => {
+      themeFields[input.dataset.themeFlag] = input.checked;
+      sync();
+    }));
+    fields.querySelectorAll("[data-theme-binding]").forEach((input) => input.addEventListener("change", () => {
+      themeFields[input.dataset.themeBinding] = input.value.trim() || null;
+      sync();
+    }));
+    const refs = collectThemeSurfacePaths(themeFields);
+    const missing = refs.filter((ref) => !state.draftAssetById.get(theme.themeArchive?.assets?.[theme.themeArchive?.references?.[ref]])?.url);
+    const bundle = theme.themeArchive?.manifest;
+    const label = bundle ? '集合包「' + bundle.name + '」 · 当前' + (theme.isDark ? '深色' : '浅色') + '配色；完整包导出包含其它配色与附带组件。' : '';
+    setStatus("theme-resource-status", label + '贴图引用 ' + refs.length + ' 项。' +
+      (missing.length ? ' 缺少 ' + missing.length + ' 项资源，请重新导入完整 ZIP；缺失时禁止打包。' : (refs.length ? ' 原始资源已保留，点九效果请在输入法中确认。' : '')),
+      missing.length ? "err" : "");
   }
 
   function installThemeColorPicker(input, token, onChange) {
@@ -3039,7 +3272,15 @@
     renderRandomTheme();
     el("theme-create-from-current").addEventListener("click", () => {
       const source = currentThemeEntry();
+      if (source.themeArchive?.manifest) {
+        const family = state.themeCatalog.filter((item) => item.themeArchive?.id === source.themeArchive.id).map((item) => deepClone(item));
+        const archiveId = generateUuidString();
+        family.forEach((item) => { item.themeArchive.id = archiveId; });
+        addImportedThemeEntry({ bundleThemes: family }, "已复制完整主题集合");
+        return;
+      }
       const custom = {
+        ...copyThemeCompatibilityState(source),
         id: `custom-${Math.random().toString(36).slice(2, 10)}`,
         name: nextUuidThemeName(),
         builtin: false,
@@ -3080,14 +3321,17 @@
     el("theme-delete-custom").addEventListener("click", () => {
       const theme = currentThemeEntry();
       if (!theme || theme.builtin) return;
-      if (!confirm(`确认删除主题「${theme.name}」？`)) return;
-      state.themeCatalog = state.themeCatalog.filter((item) => item.id !== theme.id);
+      const bundleId = theme.themeArchive?.manifest ? theme.themeArchive.id : null;
+      const removed = bundleId ? state.themeCatalog.filter((item) => item.themeArchive?.id === bundleId) : [theme];
+      if (!confirm(removed.length > 1 ? "确认删除完整主题集合「" + removed.map((item) => item.name).join("、") + "」？" : "确认删除主题「" + theme.name + "」？")) return;
+      const removedIds = new Set(removed.map((item) => item.id));
+      state.themeCatalog = state.themeCatalog.filter((item) => !removedIds.has(item.id));
       state.selectedThemeId = state.themeCatalog[0]?.id || "";
       renderThemeList();
       renderThemeEditor();
       syncThemeJsonFromState();
       syncLayoutUiFromState();
-      setStatus("theme-editor-status", `已删除主题：${theme.name}`, "ok");
+      setStatus("theme-editor-status", "已删除主题：" + removed.map((item) => item.name).join("、"), "ok");
     });
     el("theme-import-background").addEventListener("click", () => {
       if (!isCurrentThemeEditable()) return;
@@ -3160,7 +3404,13 @@
     el("theme-export-json").addEventListener("click", () => {
       const theme = currentThemeEntry();
       downloadFile(`${theme.name}.theme.json`, `${prettyJson(serializeCurrentTheme())}\n`);
-      setStatus("theme-editor-status", `已导出主题 JSON：${theme.name}`, "ok");
+      setStatus("theme-editor-status", `已导出主题 JSON：${theme.name}${themeHasResources(theme) ? "；JSON 只包含当前配色定义，贴图和其它配色请用导出完整包" : ""}`, "ok");
+    });
+    el("theme-export-zip")?.addEventListener("click", async () => {
+      try {
+        await exportThemeAsZip(currentThemeEntry());
+        setStatus("theme-qr-meta", "已导出完整主题包（含附带资源及集合包的其它配色）", "ok");
+      } catch (error) { setStatus("theme-qr-meta", "主题导出失败：" + error.message, "err"); }
     });
     el("theme-import-shared").addEventListener("click", () => {
       const input = el("theme-import-file");
@@ -3169,33 +3419,39 @@
       input.click();
     });
     el("theme-import-file").addEventListener("change", async (ev) => {
-      const file = ev.target?.files?.[0];
-      if (!file) return;
+      const files = Array.from(ev.target?.files || []);
+      if (!files.length) return;
       if (state.themeImportRunning) {
         setStatus("theme-qr-meta", "已有主题导入任务在进行，请稍后重试", "err");
         return;
       }
+      if (files.length > 50) {
+        setStatus("theme-qr-meta", "一次最多导入 50 个主题文件", "err");
+        return;
+      }
       state.themeImportRunning = true;
+      const succeeded = [];
+      const failures = [];
       try {
-        const fileName = String(file.name || "").toLowerCase();
-        const isZip = file.type === "application/zip" || fileName.endsWith(".zip");
-        const isJson = file.type === "application/json" || fileName.endsWith(".json");
-        if (isZip) {
-          const themeData = await decodeThemeFromZipFile(file);
-          const imported = addImportedThemeEntry(themeData, "已导入主题 ZIP");
-          setStatus("theme-qr-meta", `ZIP 导入成功：${imported.name}`, "ok");
-        } else if (isJson) {
-          const text = await file.text();
-          let parsed;
-          try { parsed = JSON.parse(text); } catch (_) { throw new Error("不是有效的主题 JSON 文件"); }
-          const themeData = normalizeImportedThemePayload(parsed);
-          const imported = addImportedThemeEntry(themeData, "已导入主题 JSON");
-          setStatus("theme-qr-meta", `JSON 导入成功：${imported.name}`, "ok");
-        } else {
-          await importThemeFromQrLongImage(file);
+        for (const file of files) {
+          try {
+            const fileName = String(file.name || "").toLowerCase();
+            const isZip = file.type === "application/zip" || fileName.endsWith(".zip") || fileName.endsWith(".tgskin");
+            const isJson = file.type === "application/json" || fileName.endsWith(".json");
+            if (files.length > 1 && !isZip) throw new Error("批量导入只支持 ZIP 或 .tgskin；JSON 与二维码图片请单独导入");
+            if (isZip || isJson) {
+              const themeData = isZip ? await decodeThemeFromZipFile(file) : normalizeImportedThemePayload(JSON.parse(await file.text()));
+              addImportedThemeEntry(themeData, isZip ? "已导入完整主题包" : "已导入主题 JSON");
+              succeeded.push(file.name + (themeData.bundleThemes ? "（" + themeData.bundleThemes.length + " 种配色）" : ""));
+            } else {
+              await importThemeFromQrLongImage(file);
+              return; // QR imports may only add a fragment; retain their precise progress status.
+            }
+          } catch (error) { failures.push(file.name + "：" + error.message); }
         }
-      } catch (e) {
-        setStatus("theme-qr-meta", `主题导入失败：${e.message}`, "err");
+        setStatus("theme-qr-meta", "已导入 " + succeeded.length + " 个文件" +
+          (succeeded.length ? "：" + succeeded.join("、") : "") +
+          (failures.length ? "；失败 " + failures.length + " 个：" + failures.join("；") : "。集合包的配色可分别选择编辑，完整包导出保留所有组件。"), failures.length ? "err" : "ok");
       } finally {
         state.themeImportRunning = false;
         const input = el("theme-import-file");
@@ -3678,6 +3934,8 @@
         subs.forEach((sub) => {
           const rows = unwrapRows(v[sub]);
           validateRows(rows, entryKey(base, sub));
+          // 子布局自己的辅助栏也可能来自旧网页的嵌套 keys 格式。
+          validateAuxBarMeta(v[sub]?.[META_KEY]?.[AUX_BAR_KEY], entryKey(base, sub));
         });
         // 分体变体条目（__variant__:split）：行数组或 {__meta__, default}
         variantKeys.forEach((variantKey) => {
@@ -3933,9 +4191,8 @@
     if (position != null && !AUX_BAR_POSITIONS.includes(position)) {
       throw new Error(`布局 ${name} 的 ${AUX_BAR_KEY}.position 必须是 ${AUX_BAR_POSITIONS.join("/")}`);
     }
-    if (position == null && auxBar.keys == null) {
-      throw new Error(`布局 ${name} 的 ${AUX_BAR_KEY} 缺少 position 或 keys`);
-    }
+    // 没有位置和按键时为停用配置；保留未知扩展字段供再次启用或往返。
+    if (position == null && auxBar.keys == null) return;
     const size = auxBar.size_percent;
     if (position != null && position !== "above_preedit") {
       if (!Number.isFinite(Number(size)) || Number(size) < 5 || Number(size) > 95) {
@@ -3955,18 +4212,24 @@
         normalizeKeyFieldsForType(key);
         if (key.rowHeightPercent != null) normalizeRowHeightKey(key);
       });
+      // TextKeyboard.parseAuxBarKeys 包装这一维数组为一行；旧网页的嵌套格式在导入时修复。
+      auxBar.keys = normalizedKeys;
     }
+  }
+
+  function normalizeAuxBarTabVisibleCount(value) {
+    const count = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+    return Number.isFinite(count) ? Math.min(9, Math.max(3, count)) : 6.5;
   }
 
   function normalizeAuxBarKeys(auxBar) {
     if (!Array.isArray(auxBar.keys) || !auxBar.keys.length) return [];
-    if (auxBar.keys.every((k) => Array.isArray(k))) {
-      // App JSON 形态：keys: [[...keys...]]（单行，元素为行数组）
-      return deepClone(auxBar.keys[0]).map((key) => (key && typeof key === "object" ? key : {}));
-    }
-    if (auxBar.keys.every((key) => key && typeof key === "object" && !Array.isArray(key))) {
-      // 扁平形态：keys: [...keys...]
-      return deepClone(auxBar.keys);
+    const keys = auxBar.keys.length === 1 && Array.isArray(auxBar.keys[0])
+      ? auxBar.keys[0] // 兼容旧网页导出的单行嵌套格式。
+      : auxBar.keys;
+    if (keys.every((key) => key && typeof key === "object" && !Array.isArray(key))) {
+      // App 读取与导出的格式始终是一维 keys: [...keys...]。
+      return deepClone(keys);
     }
     return [];
   }
@@ -3986,6 +4249,9 @@
         out.size_percent = Number.isFinite(size) ? Math.min(95, Math.max(5, size)) : 15;
       }
     }
+    const tabVisibleCount = normalizeAuxBarTabVisibleCount(auxBar.tab_visible_count);
+    if (tabVisibleCount !== 6.5) out.tab_visible_count = tabVisibleCount;
+    if (auxBar.pin_last_key === true) out.pin_last_key = true;
     if (keys.length) out.keys = keys;
     return out;
   }
@@ -4004,18 +4270,23 @@
   function getAuxBarConfig(base = state.selectedBase, submode = state.selectedSubmode) {
     const auxBar = getAuxBarMeta(base, submode, false);
     const normalized = normalizeAuxBarMeta(auxBar);
-    return normalized && normalized.position ? { position: normalized.position, sizePercent: normalized.size_percent } : null;
+    return normalized && normalized.position ? {
+      position: normalized.position,
+      sizePercent: normalized.size_percent,
+      tabVisibleCount: normalizeAuxBarTabVisibleCount(normalized.tab_visible_count),
+      pinLastKey: normalized.pin_last_key === true
+    } : null;
   }
 
   function setAuxBarConfig(base, submode, config) {
     if (!config || !AUX_BAR_POSITIONS.includes(config.position)) {
-      // 清除位置配置：若存在自定义按键则以 keys-only 形态保留（与 App 行为一致）
-      const keys = getAuxBarKeys(base, submode);
-      if (keys.length) {
-        const meta = getMetaContainer(base, submode, true, false);
-        // 统一存储为单行嵌套形态 keys: [[...]]
-        meta[AUX_BAR_KEY] = { keys: [deepClone(keys)] };
-      } else {
+      // 清除位置配置时保留自定义按键与未知扩展字段。
+      const auxBar = getAuxBarMeta(base, submode, false);
+      if (!auxBar) return;
+      const keys = normalizeAuxBarKeys(auxBar);
+      for (const field of ["position", "size_percent", "tab_visible_count", "pin_last_key", "keys"]) delete auxBar[field];
+      if (keys.length) auxBar.keys = keys;
+      if (!Object.keys(auxBar).length) {
         const meta = getMetaContainer(base, submode, false, false);
         if (meta) delete meta[AUX_BAR_KEY];
       }
@@ -4026,10 +4297,14 @@
     const normalized = normalizeAuxBarMeta({
       position: config.position,
       size_percent: config.position === "above_preedit" ? 0 : config.sizePercent,
+      tab_visible_count: config.tabVisibleCount ?? auxBar.tab_visible_count,
+      pin_last_key: config.pinLastKey ?? auxBar.pin_last_key,
       keys: keepKeys
     }) || { position: config.position };
     delete auxBar.position;
     delete auxBar.size_percent;
+    delete auxBar.tab_visible_count;
+    delete auxBar.pin_last_key;
     delete auxBar.keys;
     Object.assign(auxBar, normalized);
   }
@@ -4042,15 +4317,15 @@
 
   function setAuxBarKeys(base, submode, keys) {
     const auxBar = getAuxBarMeta(base, submode, true);
-    // 统一以 App 兼容的单行嵌套形态存储：keys: [[...]]
+    // TextKeyboard.parseAuxBarKeys 需要一维按键数组。
     const flat = Array.isArray(keys) ? keys : [];
     const cleanKeys = deepClone(flat).filter((key) => key && typeof key === "object" && !Array.isArray(key));
     if (cleanKeys.length) {
-      auxBar.keys = [cleanKeys];
+      auxBar.keys = cleanKeys;
     } else {
       delete auxBar.keys;
     }
-    if (!auxBar.position && !Array.isArray(auxBar.keys)) {
+    if (!Object.keys(auxBar).length) {
       const meta = getMetaContainer(base, submode, false, false);
       if (meta) delete meta[AUX_BAR_KEY];
     }
@@ -4574,14 +4849,21 @@
     return typeof operator === "string" && code === `KP_${operator}` ? `keys.numpad.${operator.toLowerCase()}` : null;
   }
 
-  function letterFacePair(key) {
+  function letterFaceGroup(key) {
     if (!key || explicitIconSlotOf(key) || (key.type !== "AlphabetKey" && key.type !== "MacroKey")) return null;
-    const fallback = key.type === "MacroKey" ? key.label : key.main;
-    const visible = keyFaceDisplayText(key) || fallback;
-    if (typeof visible !== "string" || !/^[A-Za-z] [A-Za-z]$/.test(visible)) return null;
+    const visible = keyFaceDisplayText(key) || (key.type === "MacroKey" ? key.label : "");
+    if (typeof visible !== "string" || !/^[A-Za-z](?: ?[A-Za-z]){1,3}$/.test(visible)) return null;
     const code = key.type === "MacroKey" ? singleFcitxTapCode(key) : key.main;
-    const first = letterIconSlotOfText(visible[0]);
-    return first === letterIconSlotOfText(code) ? [first, letterIconSlotOfText(visible[2])] : null;
+    const letters = visible.replace(/ /g, "").toLowerCase();
+    const nineKey = typeof code === "string" && /^[2-9]$/.test(code)
+      ? ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"][Number(code) - 2] : null;
+    if (letters !== nineKey && letterIconSlotOfText(letters[0]) !== letterIconSlotOfText(code)) return null;
+    return [...letters].map(letterIconSlotOfText);
+  }
+
+  function letterFacePair(key) {
+    const group = letterFaceGroup(key);
+    return group?.length === 2 ? group : null;
   }
 
   function automaticIconSlotOf(key) {
@@ -4623,6 +4905,8 @@
   function iconThemeValueForSlot(slot) {
     if (!slot) return null;
     const theme = currentIconThemeEntry && currentIconThemeEntry();
+    const disabled = theme?.disabledCategories ?? theme?.disabled_categories ?? [];
+    if (Array.isArray(disabled) && disabled.includes(iconThemeCategoryForSlot(slot))) return null;
     const raw = theme && theme.icons ? theme.icons[slot] : null;
     return typeof raw === "string" && raw.trim() ? (inlineSvgSource(raw) || raw.trim()) : null;
   }
@@ -4632,9 +4916,10 @@
     if (!slot) return "";
     const value = iconThemeValueForSlot(slot);
     if (!value) return "";
+    const scaled = html => `<span style="display:inline-flex;align-items:center;justify-content:center;transform:scale(${iconThemeScaleForSlot(slot)})">${html}</span>`;
     const themeName = (currentIconThemeEntry() || {}).name || "";
     if (isLocalIconRef(value)) {
-      return `<img class="layout-key-icon" src="${escapeAttr(value)}" alt="">`;
+      return scaled(`<img class="layout-key-icon" src="${escapeAttr(value)}" alt="">`);
     }
     if (isFileIconRef(value)) {
       const cached = iconThemePreviewCache.get(iconPreviewCacheKey(themeName, slot, value));
@@ -4642,14 +4927,14 @@
         if (IME_API_BASE) fetchIconFilePreview(themeName, slot, value);
         return "";
       }
-      return `<img class="layout-key-icon" src="${escapeAttr(cached)}" alt="">`;
+      return scaled(`<img class="layout-key-icon" src="${escapeAttr(cached)}" alt="">`);
     }
     if (isInlineXmlDrawableValue(value)) {
       const converted = vectorDrawableToSvg(value);
-      if (converted) return keyIconPreviewHtmlFromSvg(converted);
+      if (converted) return scaled(keyIconPreviewHtmlFromSvg(converted));
       return "";
     }
-    if (isInlineSvgValue(value)) return keyIconPreviewHtmlFromSvg(value);
+    if (isInlineSvgValue(value)) return scaled(keyIconPreviewHtmlFromSvg(value));
     return `<span class="layout-key-icon layout-key-icon-text">${escapeHtml(value)}</span>`;
   }
 
@@ -4678,8 +4963,8 @@
 
   function keyFaceSpec(key) {
     if (!textFaceTypes.has(key?.type)) return null;
-    const pair = letterFacePair(key);
-    if (pair) return { kind: "pair", slots: pair };
+    const group = letterFaceGroup(key);
+    if (group) return { kind: "group", slots: group };
     const slot = effectiveIconSlotOf(key);
     const raw = iconThemeValueForSlot(slot);
     if (!raw || !isInlineSvgValue(raw)) return null;
@@ -4780,16 +5065,60 @@
     return natural <= available && natural * size <= keyFacePixelLimit ? natural : 0;
   }
 
+  function keyFaceGroupPlacement(size, available, ink, sharedSize = null) {
+    if (!(size > 0) || !Array.isArray(ink) || ink.length < 2 || ink.length > 4 || available < ink.length ||
+        ink.some(range => !range || range[1] < range[0])) return null;
+    const widths = ink.map(range => range[1] - range[0] + 1);
+    const inkWidth = widths.reduce((sum, width) => sum + width, 0);
+    const fullWidth = size * ink.length;
+    const fittingSize = ink.length > 2 && available < inkWidth ? Math.floor(available * size / inkWidth) : size;
+    const height = Math.min(fittingSize, sharedSize ?? size);
+    if (height <= 0) return null;
+    const drawingWidth = Math.min(fullWidth, Math.floor(available * size / height));
+    if (drawingWidth < inkWidth) return null;
+    const width = Math.ceil(drawingWidth * height / size);
+    let starts;
+    if (drawingWidth === fullWidth) starts = ink.map((_, index) => index * size);
+    else {
+      const gaps = ink.slice(1).map((range, index) => size - 1 - ink[index][1] + range[0]);
+      const fullGapWidth = gaps.reduce((sum, gap) => sum + gap, 0);
+      const spare = drawingWidth - inkWidth;
+      const gapWidth = Math.min(fullGapWidth, spare);
+      let inkStart = Math.floor((spare - gapWidth) / 2), precedingGaps = 0;
+      starts = ink.map((range, index) => {
+        const before = fullGapWidth === 0 ? 0 : Math.floor(precedingGaps * gapWidth / fullGapWidth);
+        const start = inkStart + before - range[0];
+        inkStart += widths[index];
+        precedingGaps += gaps[index] || 0;
+        return start;
+      });
+    }
+    return { width, height, starts, fittingSize, sourceSize: size };
+  }
+
   function keyFacePairPlacement(size, available, first, second) {
-    if (!first || !second) return null;
-    const width = Math.min(2 * size, available);
-    const leftWidth = first[1] - first[0] + 1;
-    const spare = width - leftWidth - (second[1] - second[0] + 1);
-    if (spare < 0) return null;
-    if (width === 2 * size) return { width, starts: [0, size] };
-    const gap = Math.min(size - 1 - first[1] + second[0], spare);
-    const leading = Math.floor((spare - gap) / 2);
-    return { width, starts: [leading - first[0], leading + leftWidth + gap - second[0]] };
+    const placement = keyFaceGroupPlacement(size, available, [first, second]);
+    return placement && { width: placement.width, starts: placement.starts };
+  }
+
+  function resolveSharedLetterSize(entries) {
+    const letters = entries.filter(entry => entry.isLetter && !entry.auxiliary);
+    const limits = letters.filter(entry => entry.face && entry.face.fittingSize < entry.geometry.size)
+      .map(entry => entry.face.fittingSize);
+    if (!limits.length) return null;
+    return Math.min(...limits, ...letters.filter(entry => entry.face).map(entry => entry.geometry.size));
+  }
+
+  async function prepareKeyFaceBatch(entries) {
+    const prepared = await Promise.all(entries.map(async entry => ({ ...entry,
+      face: await prepareKeyFace(entry.kind, entry.sources, entry.geometry, entry.color, entry.wide, null, entry.iconScale, entry.isLetter)
+    })));
+    const sharedSize = resolveSharedLetterSize(prepared);
+    if (sharedSize !== null) await Promise.all(prepared.map(async entry => {
+      if (entry.isLetter && !entry.auxiliary) entry.face = await prepareKeyFace(entry.kind, entry.sources, entry.geometry,
+        entry.color, entry.wide, sharedSize, entry.iconScale, true);
+    }));
+    return prepared;
   }
 
   function loadKeyFaceRaster(source, width, height, color) {
@@ -4842,20 +5171,23 @@
     return result;
   }
 
-  async function prepareKeyFace(kind, rawIcons, geometry, color, wide) {
+  async function prepareKeyFace(kind, rawIcons, geometry, color, wide, sharedSize = null, iconScale = 1, isLetter = false) {
     if (!geometry) return null;
     const { size, available } = geometry;
     const sources = rawIcons.map(faceSvgSource);
-    if (sources.some(source => !source)) return null;
-    if (kind === "pair") {
-      const frames = await Promise.all(sources.map(source => loadKeyFaceRaster(source, size, size, color)));
-      const placement = keyFacePairPlacement(size, available, frames[0]?.ink, frames[1]?.ink);
-      return placement && { ...placement, frames, height: size };
+    if (!sources.length || sources.some(source => !source)) return null;
+    const scale = Number.isFinite(iconScale) ? Math.min(2, Math.max(0.25, iconScale)) : 1;
+    if (kind === "group" || kind === "pair") {
+      const rasterSize = Math.max(1, Math.floor(size * scale));
+      const frames = await Promise.all(sources.map(source => loadKeyFaceRaster(source, rasterSize, rasterSize, color)));
+      const placement = keyFaceGroupPlacement(size, available, frames.map(frame => frame?.ink), sharedSize);
+      return placement && { ...placement, frames };
     }
-    const width = keyFaceWideWidth(sources[0], size, available, kind === "wide" && wide);
+    const height = Math.max(1, Math.floor((isLetter ? Math.min(size, sharedSize ?? size) : size) * scale));
+    const width = keyFaceWideWidth(sources[0], height, available, kind === "wide" && wide);
     if (!width) return null;
-    const frame = await loadKeyFaceRaster(sources[0], width, size, color);
-    return frame && { width, height: size, frames: [frame], starts: [0] };
+    const frame = await loadKeyFaceRaster(sources[0], width, height, color);
+    return frame && { width, height, frames: [frame], starts: [0] };
   }
 
   function paintKeyFace(context, face, left, top, unit) {
@@ -4865,45 +5197,50 @@
     context.beginPath();
     context.rect(0, 0, face.width, face.height);
     context.clip();
-    face.frames.forEach((frame, index) => context.drawImage(frame.canvas, face.starts[index], 0));
+    if (face.sourceSize) context.scale(face.height / face.sourceSize, face.height / face.sourceSize);
+    face.frames.forEach((frame, index) => {
+      if (face.sourceSize) context.drawImage(frame.canvas, face.starts[index], 0, face.sourceSize, face.sourceSize);
+      else context.drawImage(frame.canvas, face.starts[index], 0);
+    });
     context.restore();
   }
 
-  function bindPreviewKeyFaces(root, scale) {
+  async function bindPreviewKeyFaces(root, scale) {
     const density = keyFaceDensity();
-    for (const host of root.querySelectorAll(".layout-key-face")) {
+    const entries = Array.from(root.querySelectorAll(".layout-key-face")).map(host => {
       const key = host.closest(".layout-key");
-      const art = host.querySelector("canvas");
-      const fallback = host.querySelector(".layout-key-face-fallback");
       const bounds = key.getBoundingClientRect();
       const style = getComputedStyle(key);
       const gap = parseFloat(style.getPropertyValue("--preview-key-vgap")) || 0;
       const width = host.dataset.faceSpace === "1" && state.themeAppSync.borderEnabled === false
         ? Math.min(bounds.width, key.parentElement.getBoundingClientRect().width - 20 * scale) : bounds.width;
-      const geometry = keyFaceGeometry(width, bounds.height + 2 * gap, scale, density);
-      const slots = [host.dataset.faceSlot, host.dataset.faceSecond].filter(Boolean);
-      const sources = slots.map(iconThemeValueForSlot);
-      const last = keyFaceBindings.get(host);
-      const shape = geometry && `${geometry.size}:${geometry.available}:${geometry.unit}:${previewWideKeyIcons}`;
-      if (last && shape === last.shape && style.color === last.color && sources.every((source, index) => source === last.sources[index])) continue;
-      const binding = { sources, shape, color: style.color };
-      keyFaceBindings.set(host, binding);
-      art.hidden = true;
-      fallback.hidden = false;
-      host.dataset.faceState = "text";
-      if (!geometry) continue;
-      prepareKeyFace(host.dataset.faceKind, sources, geometry, binding.color, previewWideKeyIcons).then(face => {
-        if (!face || !host.isConnected || keyFaceBindings.get(host) !== binding ||
-            slots.some((slot, index) => iconThemeValueForSlot(slot) !== sources[index])) return;
+      const slots = JSON.parse(host.dataset.faceSlots || "[]");
+      const entry = { host, slots, kind: host.dataset.faceKind, sources: slots.map(iconThemeValueForSlot),
+        geometry: keyFaceGeometry(width, bounds.height + 2 * gap, scale, density),
+        color: style.getPropertyValue("--preview-icon-color").trim() || style.color,
+        wide: previewWideKeyIcons, iconScale: iconThemeScaleForSlot(slots[0] || ""),
+        isLetter: slots.length > 1 || iconThemeLetterSlots.includes(slots[0]),
+        auxiliary: key.hasAttribute("data-preview-aux-key") };
+      keyFaceBindings.set(host, entry);
+      return entry;
+    });
+    const prepared = await prepareKeyFaceBatch(entries);
+    for (const entry of prepared) {
+      const { host, face, geometry, slots, sources } = entry;
+      if (!host.isConnected || keyFaceBindings.get(host) !== entries.find(item => item.host === host) ||
+          slots.some((slot, index) => iconThemeValueForSlot(slot) !== sources[index])) continue;
+      const art = host.querySelector("canvas");
+      const fallback = host.querySelector(".layout-key-face-fallback");
+      if (face) {
         art.width = face.width;
         art.height = face.height;
-        art.style.width = `${face.width * geometry.unit}px`;
-        art.style.height = `${face.height * geometry.unit}px`;
+        art.style.width = (face.width * geometry.unit) + "px";
+        art.style.height = (face.height * geometry.unit) + "px";
         paintKeyFace(art.getContext("2d"), face, 0, 0, 1);
-        fallback.hidden = true;
-        art.hidden = false;
-        host.dataset.faceState = "icon";
-      });
+      }
+      art.hidden = !face;
+      fallback.hidden = !!face;
+      host.dataset.faceState = face ? "icon" : "text";
     }
   }
 
@@ -4911,7 +5248,7 @@
     const spec = keyFaceSpec(key);
     if (spec) {
       const label = escapeHtml(previewTitleFromObj(key));
-      return `<span class="layout-key-face" role="img" aria-label="${escapeAttr(previewTitleFromObj(key))}" data-face-kind="${spec.kind}" data-face-slot="${escapeAttr(spec.slots[0])}"${spec.slots[1] ? ` data-face-second="${escapeAttr(spec.slots[1])}"` : ""}${key.type === "SpaceKey" ? ' data-face-space="1"' : ""} data-face-state="text"><canvas class="layout-key-icon" aria-hidden="true" hidden></canvas><span class="layout-key-face-fallback">${label}</span></span>`;
+      return `<span class="layout-key-face" role="img" aria-label="${escapeAttr(previewTitleFromObj(key))}" data-face-kind="${spec.kind}" data-face-slots="${escapeAttr(JSON.stringify(spec.slots))}" data-face-slot="${escapeAttr(spec.slots[0])}"${spec.slots[1] ? ` data-face-second="${escapeAttr(spec.slots[1])}"` : ""}${key.type === "SpaceKey" ? ' data-face-space="1"' : ""} data-face-state="text"><canvas class="layout-key-icon" aria-hidden="true" hidden></canvas><span class="layout-key-face-fallback">${label}</span></span>`;
     }
     const themeIcon = keyIconPreviewHtml(key);
     if (themeIcon) return themeIcon;
@@ -5026,6 +5363,7 @@
   function textEditorTitleIconHtml(slot, sizePx, colorCss) {
     const icon = toolbarPreviewIconFor({ slot });
     if (!icon) return "";
+    if (icon.kind !== "text" && Number.isFinite(icon.scale)) sizePx *= icon.scale;
     if (icon.kind === "text") {
       return `<span class="te-btn-glyph" style="font-size:${sizePx * 0.62}px;color:${colorCss}">${escapeHtml(icon.value)}</span>`;
     }
@@ -5059,7 +5397,7 @@
         const attr = data.fallback ? ' aria-disabled="true"' : ` data-preview-row="${rowIndex}" data-preview-key="${key.__workspaceIndex ?? keyIndex}"`;
         const face = textEditorPreviewKeyFaceHtml(key);
         const inset = borderEnabled ? 4 * scale : 0;
-        return `<div class="text-editor-key-slot" style="width:${weights[index] / total * 100}%;padding:${inset}px"><div class="layout-key text-editor-key"${attr} role="button" tabindex="${data.fallback ? -1 : 0}" title="${escapeAttr(data.fallback ? "App 默认编辑按钮（仅预览）" : `${keyTypeLabel(key.type)}。点击编辑`)}" style="--preview-key-bg:${colors.backgroundCss};color:${colors.textCss};border-color:${colors.borderCss};border-width:${borderEnabled ? 0 : Math.max(1, scale / 2)}px;border-radius:${12 * scale}px;box-shadow:${borderEnabled ? `0 ${scale}px 0 ${colors.shadowCss}` : "none"};font-size:${14 * scale}px;opacity:${data.fallback && index === 2 ? 0.45 : 1}"><span class="text-editor-key-label">${face}</span></div></div>`;
+        return `<div class="text-editor-key-slot" style="width:${weights[index] / total * 100}%;padding:${inset}px"><div class="layout-key text-editor-key"${attr} role="button" tabindex="${data.fallback ? -1 : 0}" title="${escapeAttr(data.fallback ? "App 默认编辑按钮（仅预览）" : `${keyTypeLabel(key.type)}。点击编辑`)}" style="--preview-key-bg:${colors.backgroundCss};color:${colors.textCss};--preview-icon-color:${colors.iconCss || colors.textCss};border-color:${colors.borderCss};border-width:${borderEnabled ? 0 : Math.max(1, scale / 2)}px;border-radius:${12 * scale}px;box-shadow:${borderEnabled ? `0 ${scale}px 0 ${colors.shadowCss}` : "none"};font-size:${14 * scale}px;opacity:${data.fallback && index === 2 ? 0.45 : 1}"><span class="text-editor-key-label">${face}</span></div></div>`;
       }).join("")}</div>`;
     }).join("");
     const barColor = borderEnabled ? "transparent" : argbToCss(resolveThemeTokenColor("barColor"));
@@ -5088,6 +5426,7 @@
     requestAnimationFrame(pinPreviewContainerWidth);
     setStatus("layout-preview-meta", `text_editor：光标触控板 + 底部编辑栏${fallback ? "（空布局，预览 App 默认按钮）" : ""}`, "");
     renderThemeSupplementPreview();
+    schedulePreviewThemeSurfaces(root, rows, [], geometry.dpScale);
     updateFixedChromeMetrics();
   }
 
@@ -5168,6 +5507,10 @@
       width: renderWidth,
       height: contentHeight,
       panelStyle: state.previewSymbolStyle,
+      query: state.previewSymbolQuery,
+      onSearch: () => { el("preview-simulation").open = true; el("pt-symbol-search")?.focus(); },
+      onSelectKind: (kind) => { state.previewSymbolQuery = ""; window.F5aSymbolPanel?.selectKind(kind); syncPreviewToolbarUi(); },
+      onKeyboard: () => setActiveTab("tab-layout"),
       keyHGap: state.themeAppSync.keyHGap,
       keyVGap: state.themeAppSync.keyVGap,
       keyRadius: state.themeAppSync.keyRadius,
@@ -5194,11 +5537,13 @@
         notesEl.hidden = false;
         const note = document.createElement("div");
         note.className = "sym-pv-note";
-        note.textContent = `${result.groups.length} 个分组 · 每行 ${result.columns} 格。分组和符号可分别滚动；“最近使用”内容仅在输入法中显示。`;
+        const columns = state.previewSymbolStyle === "swan" && result.kind === "kaomoji" ? "1–3" : result.columns;
+        note.textContent = `${result.groups.length} 个分组 · 每行 ${columns} 格。分组和符号可分别滚动；“最近使用”内容仅在输入法中显示。`;
         notesEl.appendChild(note);
       }
     }
     requestAnimationFrame(pinPreviewContainerWidth);
+    schedulePreviewThemeSurfaces(root, [], [], renderWidth / metrics.maxWidth);
   }
 
   /* 离开符号页签：把说明收起来、把 meta 还给键盘预览。 */
@@ -5224,7 +5569,48 @@
     SP.__previewHooked = true;
   }
 
+  function resolveThemePreviewAsset(theme, ref) {
+    try {
+      const path = themeArchiveAssetPath(theme, ref);
+      const asset = state.draftAssetById.get(theme.themeArchive?.assets?.[path]);
+      return asset?.url ? { url: asset.url, filename: path } : null;
+    } catch (_) { return null; }
+  }
+
+  async function paintThemePreviewCanvas(ctx, theme, spec, geometry, drawBase) {
+    const api = window.F5aThemeSurfacePreview;
+    if (!api?.paintToCanvas || !spec) { drawBase(); return; }
+    const result = await api.paintToCanvas(ctx, spec, {
+      ...geometry, pxPerDp: geometry.scale, patchScale: geometry.scale,
+      resolveAsset: ref => resolveThemePreviewAsset(theme, ref),
+      drawBase: (_context, image) => { if (!image.current) drawBase(); }
+    });
+    if (!result.painted) drawBase();
+    return result;
+  }
+
+  let previewThemeSurfaceGeneration = 0;
+
+  function schedulePreviewThemeSurfaces(root, rows = [], auxKeys = [], scale = 1) {
+    const generation = previewThemeSurfaceGeneration;
+    requestAnimationFrame(() => {
+      if (generation !== previewThemeSurfaceGeneration || !window.F5aThemePreviewBindings) return;
+      const theme = currentThemeEntry();
+      window.F5aThemePreviewBindings.bind(root, {
+        themeFields: theme?.themeFields || {}, rows, auxKeys,
+        baseName: state.selectedBase, pxPerDp: scale, keyHGap: state.themeAppSync.keyHGap,
+        resolveKey: resolvePreviewKey,
+        surfaceColors: (key, hasLetterSurface) => resolvePreviewColorsForKey({ ...key, __previewHasLetterSurface: hasLetterSurface }),
+        refreshKeyFaces: () => bindPreviewKeyFaces(root),
+        fitMainLabel: node => fitLayoutPreviewText([node]),
+        resolveAsset: ref => resolveThemePreviewAsset(theme, ref)
+      });
+    });
+  }
+
   function renderLayoutPreview() {
+    previewThemeSurfaceGeneration++;
+    window.F5aThemePreviewBindings?.reset();
     scheduleHistoryCommit();
     const root = el("layout-preview");
     window.F5aPreviewRipple?.reset(root);
@@ -5311,7 +5697,7 @@
           altLayout.moveMain ? 'preview-alt-moves-main' : ''
         ].filter(Boolean).join(' ');
         const borderWidth = cfg.borderEnabled ? (cfg.borderOutline ? previewScale : 0) : 0;
-        const keyStyle = `--preview-main-size:${previewMainFontMaxForKey(appearanceKey)};--preview-main-bottom-inset:${altLayout.mainBottomInset}px;--preview-label-safe-h:${altLayout.safeH}px;--preview-key-bg:${previewColors.backgroundCss};color:${previewColors.textCss};border-color:${previewColors.borderCss};--preview-key-shadow:${previewColors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
+        const keyStyle = `--preview-main-size:${previewMainFontMaxForKey(appearanceKey)};--preview-main-bottom-inset:${altLayout.mainBottomInset}px;--preview-label-safe-h:${altLayout.safeH}px;--preview-key-bg:${previewColors.backgroundCss};color:${previewColors.textCss};--preview-icon-color:${previewColors.iconCss};border-color:${previewColors.borderCss};--preview-key-shadow:${previewColors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
         const alt = keySwipeHintHtml(key, altLayout, previewColors);
         let badges = "";
         if (state.previewShowHints !== false) {
@@ -5342,7 +5728,7 @@
     // 键盘行决定，所以勾选前后卡片外框尺寸、工具栏位置都不位移；状态区条目比按键少，
     // 下方留白是正常结果，不为了填满而拉伸按键。
     const keyboardAreaHtml = buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys,
-      `<div class="preview-ripple-board">${rowsHtml}</div>`, cfg, auxGeometry);
+      `<div class="preview-ripple-board">${rowsHtml}</div>`, cfg, auxGeometry, rows.length);
     root.innerHTML = kbToolbarHtml + (kbStatusAreaHtml
       ? `<div class="kb-tb-status-stage"><div class="kb-tb-status-underlay" aria-hidden="true">${keyboardAreaHtml}</div><div class="kb-tb-status-overlay">${kbStatusAreaHtml}</div></div>`
       : keyboardAreaHtml);
@@ -5359,31 +5745,58 @@
       : "";
     setStatus("layout-preview-meta", `${entryKey(state.selectedBase, state.selectedSubmode)}，${landscape ? "横屏" : "竖屏"}${state.previewComposing ? "，合成中" : ""}${height ? `，键盘高度 ${height}%` : ""}${splitMeta}${auxMeta}${kbMeta}`, "");
     renderThemeSupplementPreview();
+    schedulePreviewThemeSurfaces(root, rows, auxBarKeys, previewScale);
     updateFixedChromeMetrics();
   }
 
-  function buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys, rowsHtml, cfg, geometry = resolveAuxBarPreviewGeometry(auxBarConfig, false, 0)) {
+  function resolveVerticalAuxBarPreview(config, keys, keyRowCount, totalHeight) {
+    // BaseKeyboard 限制自定义键数；固定末键也取这一截断列表的最后一个。
+    const visibleKeys = keys.slice(0, keyRowCount);
+    const heightPercents = resolveRowHeightPercents(visibleKeys.map(key => [key]));
+    const lastIndex = visibleKeys.length - 1;
+    const pinnedPercent = state.previewComposing && config.pinLastKey && lastIndex >= 0
+      ? Math.min(50, heightPercents[lastIndex] || 0) : 0;
+    const viewportHeight = Math.max(0, Number(totalHeight) || 0) * (1 - pinnedPercent / 100);
+    const visibleCount = normalizeAuxBarTabVisibleCount(config.tabVisibleCount);
+    return { keys: visibleKeys, heightPercents, lastIndex, pinnedPercent, viewportHeight, visibleCount,
+      tabHeight: viewportHeight > 0 ? Math.max(1, Math.floor(viewportHeight / visibleCount)) : 0,
+      // 固定示例只用于尺寸预览；实际音节由输入法提供。
+      tabs: state.previewComposing ? ["ni", "hao", "zhong", "zhou", "e", "shu", "ru", "fa", "ce", "shi"] : [] };
+  }
+
+  function buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys, rowsHtml, cfg, geometry = resolveAuxBarPreviewGeometry(auxBarConfig, false, 0), keyRowCount = getRows().length) {
     if (!auxBarConfig) return rowsHtml;
-    const verticalHeights = resolveRowHeightPercents(auxBarKeys.map((key) => [key]));
+    const vertical = auxBarConfig.position === "left" || auxBarConfig.position === "right";
+    const verticalModel = vertical ? resolveVerticalAuxBarPreview(auxBarConfig, auxBarKeys, keyRowCount, geometry.mainHeight) : null;
+    if (vertical) auxBarKeys = verticalModel.keys;
+    const verticalHeights = verticalModel?.heightPercents || resolveRowHeightPercents(auxBarKeys.map((key) => [key]));
     const borderWidth = cfg.borderEnabled ? (cfg.borderOutline ? 1 : 0) : 0;
     const keyStyleOf = (key) => {
       const colors = resolvePreviewColorsForKey(resolvePreviewKey(key).appearanceKey);
-      return `--preview-main-size:${previewMainFontMaxForKey(key)};--preview-key-bg:${colors.backgroundCss};color:${colors.textCss};border-color:${colors.borderCss};--preview-key-shadow:${colors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
+      return `--preview-main-size:${previewMainFontMaxForKey(key)};--preview-key-bg:${colors.backgroundCss};color:${colors.textCss};--preview-icon-color:${colors.iconCss || colors.textCss};border-color:${colors.borderCss};--preview-key-shadow:${colors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
     };
-    const chipOf = (key, auxIndex) => {
+    const chipOf = (key, auxIndex, heightPercent = verticalHeights[auxIndex] || 0) => {
       const active = resolvePreviewKey(key);
       const scale = geometry.dpScale || 1;
-      const vertical = auxBarConfig.position === "left" || auxBarConfig.position === "right";
-      const slotHeight = vertical ? (geometry.mainHeight || 0) * (verticalHeights[auxIndex] || 0) / 100 : geometry.height || 0;
+      const slotHeight = vertical ? (geometry.mainHeight || 0) * heightPercent / 100 : geometry.height || 0;
       const keyHeight = slotHeight > 0 ? effectivePreviewKeyHeight(slotHeight, (Number(cfg.keyVGap) || 0) * scale) : 0;
       const layout = resolvePreviewAltTextLayout(active.key, cfg.punctPos, keyHeight, scale, active.appearanceKey);
       const colors = resolvePreviewColorsForKey(active.appearanceKey);
       const style = `${keyStyleOf(key)}--preview-main-bottom-inset:${layout.mainBottomInset}px;--preview-label-safe-h:${layout.safeH}px;`;
       return `<div class="layout-key-slot" style="--key-width:0%;--aux-key-flex:${verticalHeights[auxIndex] || 0}"><div class="layout-key ${previewVariantClass(active.appearanceKey)}${layout.moveMain ? " preview-alt-moves-main" : ""}" style="${escapeAttr(style)}" data-preview-aux-key="${auxIndex}" tabindex="0" role="button" title="${escapeAttr(`${keyTypeLabel(key.type)}。点击按键可直接编辑`)}"><span class="layout-key-blur-mask"></span><span class="layout-key-blur-tint"></span><span class="layout-key-main">${previewKeyFaceHtml(active.key)}</span>${keySwipeHintHtml(active.key, layout, colors)}</div></div>`;
     };
-    const auxKeysHtml = auxBarKeys.length
-      ? `<div class="keys aux-bar-keys">${auxBarKeys.map(chipOf).join("")}</div>`
+    let auxKeysHtml = auxBarKeys.length
+      ? `<div class="keys aux-bar-keys">${auxBarKeys.map((key, index) => chipOf(key, index)).join("")}</div>`
       : `<div class="aux-bar-placeholder">辅助选择栏（无按键，运行时显示候选标签页）</div>`;
+    if (vertical && state.previewComposing) {
+      const { tabs: examples, lastIndex, pinnedPercent, tabHeight, visibleCount } = verticalModel;
+      const tabSize = tabHeight > 0 ? tabHeight + "px" : (100 / visibleCount) + "%";
+      const colors = resolvePreviewColorsForKey({ type: "AlphabetKey" });
+      const tabs = examples.map((text) => `<div class="layout-key-slot" style="flex:0 0 ${tabSize};height:${tabSize};width:100%"><div class="layout-key" style="background:${colors.backgroundCss};color:${colors.textCss};height:calc(100% - var(--preview-key-vgap, 0px) * 2)"><span class="layout-key-main">${text}</span></div></div>`).join("");
+      const pinned = pinnedPercent > 0
+        ? `<div class="keys aux-bar-keys aux-bar-pinned-key" style="height:${pinnedPercent}%;flex:0 0 ${pinnedPercent}%">${chipOf(auxBarKeys[lastIndex], lastIndex, pinnedPercent)}</div>` : "";
+      auxKeysHtml = `<div class="aux-bar-composing-preview" style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0"><div class="keys aux-bar-keys aux-bar-tab-examples" title="音节示例，实际内容由输入法提供" style="flex:1 1 0;height:0;min-height:0;overflow:hidden;align-items:stretch">${tabs}</div>${pinned}</div>`;
+    }
     const heightStyle = Number(geometry.height) > 0
       ? `height:${geometry.height}px;--row-height:${geometry.height}px;--key-height:${Math.max(1, geometry.height - (Number(cfg.keyVGap) || 0) * 2 * (geometry.dpScale || 1))}px;`
       : "";
@@ -5528,10 +5941,11 @@
     });
   }
 
-  function fitLayoutPreviewText() {
+  function fitLayoutPreviewText(mainNodes = null) {
+    const scopedNodes = Array.isArray(mainNodes) ? mainNodes : null;
     const root = el("layout-preview");
     const scale = Number.parseFloat(root?.style.getPropertyValue("--preview-scale")) || 1;
-    if (root) bindPreviewKeyFaces(root, scale);
+    if (root && !scopedNodes) bindPreviewKeyFaces(root, scale);
     const canvas = fitLayoutPreviewText.canvas || (fitLayoutPreviewText.canvas = document.createElement("canvas"));
     const ctx = canvas.getContext("2d");
     const fitText = (node, maxSize, minSize, weight, reserve = 8) => {
@@ -5579,11 +5993,12 @@
       node.style.lineHeight = `${Math.ceil(measured.height)}px`;
     };
 
-    document.querySelectorAll("#layout-preview .layout-key-main").forEach((node) => {
+    (scopedNodes || document.querySelectorAll("#layout-preview .layout-key-main")).forEach((node) => {
       const key = node.closest(".layout-key");
       const max = Number.parseFloat(key?.style.getPropertyValue("--preview-main-size")) || 23;
       fitText(node, max, 7, 600, 8);
     });
+    if (scopedNodes) return;
     document.querySelectorAll("#layout-preview .layout-key-native-alt").forEach((node) => {
       const max = 10.666667 * scale;
       const value = node.textContent || "";
@@ -6714,6 +7129,9 @@
       const sizePct = Math.round(Number(config?.sizePercent) || 15);
       sizeRange.value = String(Math.min(95, Math.max(5, sizePct)));
       sizeValue.textContent = `${sizeRange.value}%`;
+      el("layout-aux-bar-tab-count").value = String(normalizeAuxBarTabVisibleCount(config?.tabVisibleCount));
+      el("layout-aux-bar-tab-count-value").textContent = el("layout-aux-bar-tab-count").value;
+      el("layout-aux-bar-pin-last-key").checked = config?.pinLastKey === true;
       el("layout-aux-bar-target").textContent = entryKey(base, submode);
       renderAuxBarKeyChips();
       updateAuxBarDialogFieldVisibility();
@@ -6732,6 +7150,9 @@
       const node = el(id);
       if (node) node.disabled = !showSize;
     });
+    const vertical = position === "left" || position === "right";
+    for (const id of ["layout-aux-bar-tab-count", "layout-aux-bar-pin-last-key"]) el(id).disabled = !vertical;
+    for (const id of ["layout-aux-bar-tab-count-label", "layout-aux-bar-pin-last-key-label"]) el(id).classList.toggle("dimmed", !vertical);
     const sizeLabel = el("layout-aux-bar-size-label");
     if (sizeLabel) sizeLabel.classList.toggle("dimmed", !showSize);
     const keysSection = el("layout-aux-bar-keys-section");
@@ -6784,22 +7205,16 @@
       const base = state.selectedBase;
       const submode = state.selectedSubmode;
       const position = el("layout-aux-bar-position").value;
-      const keys = getAuxBarKeys(base, submode);
-      if (!position && !keys.length) {
+      if (!position) {
         setAuxBarConfig(base, submode, null);
-      } else if (!position) {
-        const auxBar = getAuxBarMeta(base, submode, true);
-        delete auxBar.position;
-        delete auxBar.size_percent;
-        if (!Array.isArray(auxBar.keys)) {
-          const meta = getMetaContainer(base, submode, false, false);
-          if (meta) delete meta[AUX_BAR_KEY];
-        }
       } else {
         const sizePercent = position === "above_preedit"
           ? 0
           : Math.min(95, Math.max(5, Number(el("layout-aux-bar-size").value) || 15));
-        setAuxBarConfig(base, submode, { position, sizePercent });
+        const vertical = position === "left" || position === "right";
+        const tabVisibleCount = vertical ? normalizeAuxBarTabVisibleCount(el("layout-aux-bar-tab-count").value) : 6.5;
+        const pinLastKey = vertical && el("layout-aux-bar-pin-last-key").checked;
+        setAuxBarConfig(base, submode, { position, sizePercent, tabVisibleCount, pinLastKey });
       }
       el("layout-aux-bar-dialog").close();
       syncLayoutUiFromState();
@@ -7745,13 +8160,15 @@
       suggestions.innerHTML = targets.map((v) => `<option value="${escapeAttr(v)}">${escapeHtml(pickerLayerTargetLabels[v] || v)}</option>`).join("");
       target.setAttribute("list", suggestions.id);
       target.value = step.text || "";
-      // back（返回上一层）不需要目标，与 app 一致：非 back 时才要求目标
+      // TO 的空目标返回默认层；BACK 不显示目标，OSL 则必须指定目标。
+      target.placeholder = mode.value === "to" ? "留空返回默认层，或填写布局/层名称" : "布局、层名称或符号面板";
       target.style.display = mode.value === "back" ? "none" : "";
       step.keys = [{ keyType: "fcitx", code: mode.value }];
       step.text = target.value || "";
       mode.addEventListener("change", () => {
         step.keys = [{ keyType: "fcitx", code: normalizeLayerMode(mode.value) }];
         target.style.display = mode.value === "back" ? "none" : "";
+        target.placeholder = mode.value === "to" ? "留空返回默认层，或填写布局/层名称" : "布局、层名称或符号面板";
       });
       target.addEventListener("input", () => { step.text = target.value; });
       body.appendChild(mode);
@@ -7967,8 +8384,8 @@
       if (step.type === "app" && !keys[0]?.code.trim()) return `步骤 ${n} 需要一个应用动作`;
       if (step.type === "layer") {
         const mode = normalizeLayerMode(step.keys?.[0]?.code);
-        // back（返回上一层）不需要目标，与 app 的 MacroEditorActivity 校验一致
-        if (mode !== "back" && !step.text.trim()) return `步骤 ${n} 需要填写目标布局`;
+        // TO 的空目标是合法默认层动作，只有 OSL 必须指定非空目标。
+        if (mode === "osl" && !step.text.trim()) return `步骤 ${n} 需要填写目标布局`;
       }
     }
 
@@ -9183,8 +9600,11 @@
     }
     try {
       const parsed = JSON.parse(getThemeJsonText() || "{}");
-      const candidateColors = parsed.colors && typeof parsed.colors === "object" ? parsed.colors : parsed;
-      theme.colors = normalizeThemeColors(candidateColors);
+      // Live editor documents already use the current schema; partial JSON may omit colors/version.
+      const normalized = normalizeImportedThemePayload(parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? { version: APP_THEME_VERSION, ...parsed } : parsed);
+      theme.colors = normalized.colors;
+      theme.themeFields = normalized.themeFields;
       if (typeof parsed.name === "string" && parsed.name.trim()) {
         renameThemeAndSyncAssets(theme, parsed.name.trim());
       }
@@ -9499,6 +9919,9 @@
     const auxSizeRange = el("layout-aux-bar-size");
     auxSizeRange.addEventListener("input", () => {
       el("layout-aux-bar-size-value").textContent = `${auxSizeRange.value}%`;
+    });
+    el("layout-aux-bar-tab-count").addEventListener("input", (e) => {
+      el("layout-aux-bar-tab-count-value").textContent = e.target.value;
     });
     el("layout-aux-bar-save").addEventListener("click", saveAuxBarDialog);
     el("layout-aux-bar-cancel").addEventListener("click", () => el("layout-aux-bar-dialog").close());
@@ -9822,18 +10245,9 @@
   }
 
   function currentThemeQrPayload() {
-    const theme = serializeCurrentTheme();
-    // 与 app 端 ThemeQrTransferCodec.encodeThemeToChunks 对齐：
-    // theme 字符串 = CustomThemeSerializer 输出的扁平 JSON（带 version，backgroundImage 为对象）
-    const themeJson = {
-      name: theme.name,
-      isDark: theme.isDark,
-      version: APP_THEME_VERSION,
-      backgroundImage: theme.backgroundImage && typeof theme.backgroundImage === "object"
-        ? theme.backgroundImage
-        : null,
-      ...buildAppThemeColorFields(theme.colors)
-    };
+    const theme = currentThemeEntry();
+    if (themeHasResources(theme)) throw new Error("此主题含图片或集合包资源，请通过分享主题导出完整 ZIP");
+    const themeJson = buildAppThemeDefinition(theme);
     const payload = {
       schema: "f5a-theme-qr-v1",
       theme: JSON.stringify(themeJson)
@@ -10046,18 +10460,20 @@
   function canvasPreviewKeyIcon(key, geometry) {
     const spec = keyFaceSpec(key);
     if (spec) return { kind: "key-face", shape: spec.kind, sources: spec.slots.map(iconThemeValueForSlot),
-      geometry, wide: previewWideKeyIcons };
+      geometry, wide: previewWideKeyIcons, iconScale: iconThemeScaleForSlot(spec.slots[0]),
+      isLetter: spec.slots.length > 1 || iconThemeLetterSlots.includes(spec.slots[0]) };
     const slot = effectiveIconSlotOf(key);
     const raw = iconThemeValueForSlot(slot);
     if (raw) {
-      if (isLocalIconRef(raw)) return { kind: "url", value: raw };
+      const scale = iconThemeScaleForSlot(slot);
+      if (isLocalIconRef(raw)) return { kind: "url", value: raw, scale };
       if (isFileIconRef(raw)) {
         const themeName = currentIconThemeEntry()?.name || "";
         const cached = iconThemePreviewCache.get(iconPreviewCacheKey(themeName, slot, raw));
-        return cached ? { kind: "url", value: cached } : null;
+        return cached ? { kind: "url", value: cached, scale } : null;
       }
-      if (isInlineXmlDrawableValue(raw)) return { kind: "svg", value: vectorDrawableToSvg(raw) };
-      if (isInlineSvgValue(raw)) return { kind: "svg", value: raw };
+      if (isInlineXmlDrawableValue(raw)) return { kind: "svg", value: vectorDrawableToSvg(raw), scale };
+      if (isInlineSvgValue(raw)) return { kind: "svg", value: raw, scale };
       return { kind: "text", value: raw };
     }
     const fallback = PREVIEW_SPECIAL_KEY_ICONS[key.type] ||
@@ -10067,7 +10483,8 @@
 
   async function drawCanvasPreviewIcon(ctx, icon, x, y, width, height, size, foreground, cache) {
     if (icon?.kind === "key-face") {
-      const face = await prepareKeyFace(icon.shape, icon.sources, icon.geometry, foreground, icon.wide);
+      const face = Object.hasOwn(icon, "preparedFace") ? icon.preparedFace
+        : await prepareKeyFace(icon.shape, icon.sources, icon.geometry, foreground, icon.wide, null, icon.iconScale, icon.isLetter);
       if (!face) return false;
       const unit = icon.geometry.unit;
       paintKeyFace(ctx, face, x + (width - face.width * unit) / 2, y + (height - face.height * unit) / 2, unit);
@@ -10078,6 +10495,7 @@
       drawCenteredText(ctx, icon.value, x, y, width, height, size, foreground, 600, 7);
       return true;
     }
+    if (Number.isFinite(icon.scale)) size *= icon.scale;
     let url = icon.value;
     if (icon.kind === "svg") {
       let svg = icon.value;
@@ -10132,12 +10550,14 @@
     const hGap = Math.max(0, Number(cfg.keyHGap) || 0) * scale;
     const vGap = Math.max(0, Number(cfg.keyVGap) || 0) * scale;
     const keys = [];
-    const addCell = (sourceKey, slotX, slotY, slotWidth, slotHeight, auxiliary = false) => {
+    const themeKeyGroup = ({ Number: "number", NumberRow: "number-row", ExpandedCandidate: "candidate-navigation" })[state.selectedBase] || "text";
+    const addCell = (sourceKey, slotX, slotY, slotWidth, slotHeight, auxiliary = false, address = "", extra = {}) => {
       const { key, appearanceKey } = resolvePreviewKey(sourceKey);
       const keyH = effectivePreviewKeyHeight(slotHeight, vGap);
       const action = appearanceKey.type === "ReturnKey" || appearanceKey.type === "LayoutSwitchKey" || appearanceKey.type === "LayerSwitchKey";
       const nativeLayout = resolvePreviewAltTextLayout(key, cfg.punctPos || "bottom", keyH, scale, appearanceKey);
-      keys.push({ key: deepClone(key), placeholder: sourceKey.type === "PlaceholderKey", auxiliary,
+      keys.push({ key: deepClone(key), appearanceKey: deepClone(appearanceKey), themeKeyAddress: address,
+        placeholder: sourceKey.type === "PlaceholderKey", auxiliary,
         keyX: slotX + hGap, keyY: slotY + vGap, keyW: Math.max(1, slotWidth - hGap * 2), keyH,
         colors: resolvePreviewColorsForKey(appearanceKey), main: previewTitleFromObj(key), alt: keySubText(key),
         fontSize: previewMainFontMaxForKey(appearanceKey) * scale, icon: canvasPreviewKeyIcon(key,
@@ -10146,6 +10566,7 @@
         punctPlacement: nativeLayout.mode, nativeLayout, labelHPadding: hGap,
         pill: cfg.borderEnabled ? !!cfg.gboardStyle && action
           : appearanceKey.type === "ReturnKey" || (!!cfg.gboardStyle && action),
+        ...extra
       });
     };
     const percents = resolveRowHeightPercents(rows);
@@ -10161,28 +10582,47 @@
       let rowX = mainX + side + availableWidth * (1 - total) / 2;
       workRow.forEach((key, index) => {
         const slotWidth = availableWidth * widths[index];
-        addCell(key, rowX, rowY, slotWidth, rowHeight);
+        const sourceIndex = Number.isInteger(key.__dupOf) ? key.__dupOf : row.indexOf(key);
+        addCell(key, rowX, rowY, slotWidth, rowHeight, false, `${themeKeyGroup}/${rowIndex + 1}/${sourceIndex + 1}`);
         rowX += slotWidth;
         if (splitLayout?.gapAfter === index) rowX += availableWidth * splitLayout.gapFracRendered;
       });
       rowY += rowHeight;
     });
-    if (auxConfig && auxKeys.length) {
+    if (auxConfig) {
       if (verticalAux) {
         const auxX = auxConfig.position === "left" ? canvasX : canvasX + mainWidth;
-        const auxPercents = resolveRowHeightPercents(auxKeys.map(key => [key]));
-        let auxY = contentY;
-        auxKeys.forEach((key, index) => {
-          const slotHeight = contentHeight * auxPercents[index] / 100;
-          addCell(key, auxX, auxY, auxWidth, slotHeight, true);
-          auxY += slotHeight;
-        });
+        const model = resolveVerticalAuxBarPreview(auxConfig, auxKeys, rows.length, contentHeight);
+        if (state.previewComposing) {
+          const clipRect = { x: auxX, y: contentY, width: auxWidth, height: model.viewportHeight };
+          model.tabs.forEach((text, index) => {
+            const offsetY = index * model.tabHeight;
+            if (offsetY >= model.viewportHeight) return;
+            // 示例音节没有原配置键地址；保留自然项高度，由画布裁掉最后一项溢出。
+            addCell({ type: "MacroKey", label: text, displayText: text }, auxX, contentY + offsetY,
+              auxWidth, model.tabHeight, true, "", { auxSourceIndex: null, auxTabIndex: index, clipRect, icon: null });
+          });
+          if (model.pinnedPercent > 0) {
+            const slotHeight = contentHeight * model.pinnedPercent / 100;
+            const sourceIndex = model.lastIndex;
+            addCell(model.keys[sourceIndex], auxX, contentY + contentHeight - slotHeight, auxWidth, slotHeight,
+              true, `${themeKeyGroup}/aux/${sourceIndex + 1}`, { auxSourceIndex: sourceIndex });
+          }
+        } else {
+          let auxY = contentY;
+          model.keys.forEach((key, sourceIndex) => {
+            const slotHeight = contentHeight * model.heightPercents[sourceIndex] / 100;
+            addCell(key, auxX, auxY, auxWidth, slotHeight, true,
+              `${themeKeyGroup}/aux/${sourceIndex + 1}`, { auxSourceIndex: sourceIndex });
+            auxY += slotHeight;
+          });
+        }
       } else {
         const auxY = auxConfig.position === "top" ? contentY : auxConfig.position === "above_preedit"
           ? padding + toolbarHeight : contentY + aux.mainHeight;
         const slotHeight = auxConfig.position === "above_preedit" ? aboveHeight : aux.height;
-        auxKeys.forEach((key, index) => addCell(key, canvasX + width * index / auxKeys.length, auxY,
-          width / auxKeys.length, slotHeight, true));
+        auxKeys.forEach((key, sourceIndex) => addCell(key, canvasX + width * sourceIndex / auxKeys.length, auxY,
+          width / auxKeys.length, slotHeight, true, `${themeKeyGroup}/aux/${sourceIndex + 1}`, { auxSourceIndex: sourceIndex }));
       }
     }
     const notice = state.selectedBase === TEXT_EDITOR_LAYOUT_NAME ? "文本编辑栏示意：分享图不包含光标触控板"
@@ -10192,24 +10632,28 @@
     const noticeHeight = notice ? 24 * scale : 0;
     const TB = window.F5aToolbarPreview;
     const toolbar = toolbarHeight && TB ? { metrics: TB.metricsFor(scale, toolbarHeight), colors: resolveToolbarPreviewColors(),
-      buttons: [TB.SYSTEM_BUTTONS.toggle, ...(toolbarPreviewButtons() || TB.KAWAII_BUTTONS), TB.SYSTEM_BUTTONS.hide]
-        .map(button => ({ ...button, icon: toolbarPreviewIconFor(button) })) } : null;
+      buttons: [toolbarPreviewEdgeButton("toggle"), ...(toolbarPreviewButtons() || TB.KAWAII_BUTTONS), toolbarPreviewEdgeButton("hide")]
+        .map(button => ({ ...button, active: resolveToolbarPreviewState().activeIds.includes(button.id), icon: toolbarPreviewIconFor(button) })) } : null;
     return { keys, scale, contentHeight, mainHeight: aux.mainHeight, width, toolbarHeight, canvasX, padding,
       height: Math.max(1, padding * 2 + toolbarHeight + aboveHeight + contentHeight + metrics.bottomPadding * scale + noticeHeight),
       keyRadius: (Number(cfg.keyRadius) || 0) * scale, borderEnabled: !!cfg.borderEnabled, borderOutline: !!cfg.borderOutline,
       notice, noticeHeight, toolbar };
   }
 
-  async function drawCanvasPreviewToolbar(ctx, geometry, imageCache) {
+  async function drawCanvasPreviewToolbar(ctx, geometry, imageCache, theme) {
     const toolbar = geometry.toolbar;
     if (!toolbar) return;
     const { metrics: m, colors, buttons } = toolbar;
     const x = geometry.canvasX;
     const y = geometry.padding;
-    if (!geometry.borderEnabled) {
-      ctx.fillStyle = colors.bar;
-      ctx.fillRect(x, y, geometry.width, geometry.toolbarHeight);
-    }
+    const surfaceApi = window.F5aThemeSurfacePreview;
+    await paintThemePreviewCanvas(ctx, theme, surfaceApi?.resolveSurfaceSpec(theme?.themeFields, "BAR"),
+      { x, y, width: geometry.width, height: geometry.toolbarHeight, scale: geometry.scale }, () => {
+        if (!geometry.borderEnabled) {
+          ctx.fillStyle = colors.bar;
+          ctx.fillRect(x, y, geometry.width, geometry.toolbarHeight);
+        }
+      });
     const groupX = x + m.margin + m.footprint + m.gap;
     const groupWidth = Math.max(1, geometry.width - 2 * (m.margin + m.footprint + m.gap));
     for (let index = 0; index < buttons.length; index++) {
@@ -10222,8 +10666,15 @@
       ctx.rect(slotX, y, slotWidth, geometry.toolbarHeight);
       ctx.clip();
       const button = buttons[index];
-      if (!(await drawCanvasPreviewIcon(ctx, button.icon, slotX, y, slotWidth, geometry.toolbarHeight, m.icon, colors.icon, imageCache))) {
-        drawCenteredText(ctx, button.label, slotX, y, slotWidth, geometry.toolbarHeight, m.label, colors.icon, 500, 6);
+      const foreground = button.active && button.icon?.kind !== "text" ? colors.active : colors.icon;
+      await paintThemePreviewCanvas(ctx, theme, surfaceApi?.resolveSurfaceSpec(theme?.themeFields, "TOOL"),
+        { x: slotX, y, width: slotWidth, height: geometry.toolbarHeight, scale: geometry.scale }, () => {});
+      if (button.active && button.icon?.kind === "text") {
+        ctx.fillStyle = colors.activeSoft;
+        drawRoundRect(ctx, slotX, y, slotWidth, geometry.toolbarHeight, 8 * geometry.scale); ctx.fill();
+      }
+      if (!(await drawCanvasPreviewIcon(ctx, button.icon, slotX, y, slotWidth, geometry.toolbarHeight, m.icon, foreground, imageCache))) {
+        drawCenteredText(ctx, button.label, slotX, y, slotWidth, geometry.toolbarHeight, m.label, foreground, 500, 6);
       }
       ctx.restore();
     }
@@ -10277,13 +10728,25 @@
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, targetWidth - 1, height - 1);
 
+    const faceCells = geometry.keys.filter(cell => cell.icon?.kind === "key-face");
+    const preparedFaces = await prepareKeyFaceBatch(faceCells.map(cell => ({
+      ...cell.icon, kind: cell.icon.shape, color: cell.colors.iconCss || cell.colors.textCss, auxiliary: cell.auxiliary
+    })));
+    faceCells.forEach((cell, index) => { cell.icon.preparedFace = preparedFaces[index].face; });
     const imageCache = new Map();
-    await drawCanvasPreviewToolbar(ctx, geometry, imageCache);
+    await drawCanvasPreviewToolbar(ctx, geometry, imageCache, theme);
     for (const cell of geometry.keys) {
         const { key, keyX, keyY, keyW, keyH, colors: previewColors, punctPlacement, pill } = cell;
         if (cell.placeholder) continue;
+        ctx.save();
+        if (cell.clipRect) {
+          ctx.beginPath();
+          ctx.rect(cell.clipRect.x, cell.clipRect.y, cell.clipRect.width, cell.clipRect.height);
+          ctx.clip();
+        }
         const bg = previewColors.backgroundCss;
-        const fg = previewColors.textCss;
+        let renderedColors = previewColors;
+        const drawBase = () => {
         ctx.save();
         ctx.fillStyle = bg;
         drawRoundRect(ctx, keyX, keyY, keyW, keyH, pill ? keyH / 2 : keyRadius);
@@ -10315,31 +10778,63 @@
           ctx.stroke();
         }
         ctx.restore();
+        };
+        const surfaceApi = window.F5aThemeSurfacePreview;
+        const skin = surfaceApi?.resolveKeySpec(theme?.themeFields, { ...(cell.appearanceKey || key), keyAddress: cell.themeKeyAddress });
+        const leftJoin = skin?.joinLeft ? cell.labelHPadding : 0;
+        const rightJoin = skin?.joinRight ? cell.labelHPadding : 0;
+        const surfaceResult = await paintThemePreviewCanvas(ctx, theme, skin,
+          { x: keyX - leftJoin, y: keyY, width: keyW + leftJoin + rightJoin, height: keyH, scale: scaleForCanvas }, drawBase);
+        if (surfaceResult?.selection.normal && skin?.baseSlot === "LETTER") {
+          renderedColors = resolvePreviewColorsForKey({ ...(cell.appearanceKey || key), __previewHasLetterSurface: true });
+          if (cell.icon?.kind === "key-face" && renderedColors.iconCss !== previewColors.iconCss) {
+            const icon = cell.icon;
+            icon.preparedFace = await prepareKeyFace(icon.shape, icon.sources, icon.geometry, renderedColors.iconCss, icon.wide, icon.preparedFace?.sourceSize, icon.iconScale, icon.isLetter);
+          }
+        }
+        const fg = renderedColors.textCss;
         const drawMain = async (mainY = keyY, mainHeight = keyH) => {
-          if (await drawCanvasPreviewIcon(ctx, cell.icon, keyX, mainY, keyW, mainHeight, 24 * scaleForCanvas, fg, imageCache)) return;
+          if (await drawCanvasPreviewIcon(ctx, cell.icon, keyX, mainY, keyW, mainHeight, 24 * scaleForCanvas, renderedColors.iconCss || fg, imageCache)) return;
           drawCenteredText(ctx, cell.main, keyX, mainY, keyW, mainHeight, cell.fontSize, fg, 600, 7 * scaleForCanvas, scaleForCanvas);
         };
         const altSize = 10.666667 * scaleForCanvas;
         const native = cell.nativeLayout;
-        await drawMain(keyY, native.moveMain ? Math.max(1, keyH - native.mainBottomInset) : keyH);
+        let mainHeight = native.moveMain ? Math.max(1, keyH - native.mainBottomInset) : keyH;
+        const bottomLabel = native.moveMain && native.labels.find(label => label.position === "bottom-center");
+        if (bottomLabel && surfaceResult?.labelPadding) {
+          const padding = surfaceResult.labelPadding;
+          const area = window.F5aThemePreviewBindings?.fitHint({ ...padding, left: padding.left - leftJoin, right: padding.right - rightJoin },
+            { width: keyW, height: keyH, scale: scaleForCanvas, position: bottomLabel.position, labelHeight: native.labelHeight,
+              topInset: bottomLabel.topInset, safeH: native.safeH, twoLabels: native.labels.length > 1, directional: !!(key.swipeUp || key.swipeDown) });
+          if (area && !area.hidden) mainHeight = Math.max(1, area.top);
+        }
+        await drawMain(keyY, mainHeight);
         for (const label of native.labels) {
           const bottom = label.position.startsWith("bottom-");
           const left = label.position.endsWith("-left");
           const right = label.position.endsWith("-right");
           const xInset = left || right ? native.safeH : cell.labelHPadding;
-          const availableWidth = Math.max(1, keyW - (left || right ? xInset : xInset * 2));
+          const padding = surfaceResult?.labelPadding;
+          const hintArea = padding && window.F5aThemePreviewBindings?.fitHint({ ...padding, left: padding.left - leftJoin, right: padding.right - rightJoin },
+            { width: keyW, height: keyH, scale: scaleForCanvas, position: label.position, labelHeight: native.labelHeight,
+              topInset: label.topInset, safeH: native.safeH, twoLabels: native.labels.length > 1, directional: !!(key.swipeUp || key.swipeDown) });
+          if (hintArea?.hidden) continue;
+          const availableWidth = hintArea ? hintArea.width : Math.max(1, keyW - (left || right ? xInset : xInset * 2));
           ctx.save();
           ctx.font = `700 ${altSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif`;
-          const size = Math.max(1, Math.min(altSize, altSize * availableWidth / Math.max(1, ctx.measureText(label.text).width)));
+          const size = Math.max(1, Math.min(altSize, hintArea?.height ?? altSize, altSize * availableWidth / Math.max(1, ctx.measureText(label.text).width)));
           ctx.font = `700 ${size}px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif`;
-          ctx.fillStyle = previewColors.altTextCss;
+          ctx.fillStyle = renderedColors.altTextCss;
           ctx.textAlign = left ? "left" : right ? "right" : "center";
           ctx.textBaseline = "middle";
-          const labelY = bottom ? keyY + keyH - 2 * scaleForCanvas - native.labelHeight / 2
+          const labelY = hintArea ? keyY + hintArea.top + hintArea.height / 2 : bottom ? keyY + keyH - 2 * scaleForCanvas - native.labelHeight / 2
             : keyY + label.topInset + native.labelHeight / 2;
-          ctx.fillText(label.text, left ? keyX + xInset : right ? keyX + keyW - xInset : keyX + keyW / 2, labelY);
+          const labelX = hintArea ? keyX + hintArea.left + (left ? 0 : right ? hintArea.width : hintArea.width / 2)
+            : left ? keyX + xInset : right ? keyX + keyW - xInset : keyX + keyW / 2;
+          ctx.fillText(label.text, labelX, labelY);
           ctx.restore();
         }
+        ctx.restore();
     }
     if (geometry.notice) drawCenteredText(ctx, geometry.notice, 0, height - geometry.noticeHeight, targetWidth, geometry.noticeHeight,
       12 * scaleForCanvas, argbToCss(resolveThemeTokenColor("keyTextColor")), 500, 6);
@@ -10697,113 +11192,294 @@
     }
   }
 
+  function safeThemeArchivePath(raw) {
+    const path = String(raw || "").replace(/\\/g, "/");
+    if (!path || path.startsWith("/") || /^[A-Za-z]:/.test(path) || /[\u0000-\u001f]/.test(path) || path.split("/").includes("..")) {
+      throw new Error("ZIP 包含无效路径：" + raw);
+    }
+    const normalized = path.split("/").filter((part) => part && part !== ".").join("/");
+    if (!normalized) throw new Error("ZIP 包含无效路径：" + raw);
+    return normalized;
+  }
+
+  function themeArchiveAssetPath(theme, ref) {
+    const path = safeThemeArchivePath(ref);
+    const known = theme.themeArchive?.references?.[ref];
+    if (known) return safeThemeArchivePath(known);
+    const definition = theme.themeArchive?.definitionPath || "";
+    const dir = definition.includes("/") ? definition.slice(0, definition.lastIndexOf("/")) : "";
+    const localPath = dir ? dir + "/" + path : path;
+    const candidates = [...new Set(theme.themeArchive?.manifest ? [localPath] : [path, localPath])]
+      .filter((candidate) => Object.prototype.hasOwnProperty.call(theme.themeArchive?.assets || {}, candidate));
+    if (candidates.length > 1) throw new Error("主题图片路径有歧义：" + ref);
+    return candidates[0] || localPath;
+  }
+
+  function themeHasResources(theme) {
+    return themeHasBackground(theme) || collectThemeSurfacePaths(theme?.themeFields).length > 0 || !!theme?.themeArchive;
+  }
+
+  async function readThemeArchiveAsset(theme, path) {
+    const id = theme.themeArchive?.assets?.[path];
+    const url = state.draftAssetById.get(id)?.url;
+    if (!url) throw new Error("主题资源缺失，请重新导入完整包：" + path);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("无法读取主题资源：" + path);
+    return response.blob();
+  }
+
   async function buildThemeZipBlob(theme) {
-    // 导出使用同一份主题/图片参数快照,异步加载期间的后续编辑属于下一次导出。
-    theme = deepClone(theme);
+    // Capture every variant before awaiting: a bundle always exports one consistent snapshot.
+    const family = theme.themeArchive?.manifest
+      ? state.themeCatalog.filter((item) => item.themeArchive?.id === theme.themeArchive.id)
+      : [];
+    const themes = deepClone(family.length ? family : (theme.bundleThemes || [theme]));
+    if (themes.length === 2 && themes[0].isDark === themes[1].isDark) throw new Error("双模皮肤必须包含一浅一深两种配色");
+    theme = themes.find((item) => item.id === theme.id) || themes[0];
     if (window.EditorLibraries) await window.EditorLibraries.ensure(["jszip"]);
     if (!window.JSZip) throw new Error("JSZip 未加载");
-    const blob = await readThemeBackgroundBlob(theme);
-    if (!blob) throw new Error("当前主题无可导出的背景图片");
-    const ext = inferExtensionByMime(blob.type);
-    const baseName = (theme.name || "theme").replace(/[\\/:*?"<>|]/g, "_");
-    const spec = buildThemeZipBackgroundSpec(theme, ext, baseName);
-    const cropped = await bakeThemeBackgroundCrop(blob, spec);
-    spec.croppedFilePath = spec.croppedFilePath.replace(/\.[^/.]+$/, "") + ".png";
-    if (spec.srcFilePath === spec.croppedFilePath) spec.srcFilePath = `${baseName}.src.${ext}`;
-    const exportTheme = {
-      name: theme.name,
-      isDark: !!theme.isDark,
-      version: APP_THEME_VERSION,
-      backgroundImage: {
-        croppedFilePath: spec.croppedFilePath,
-        srcFilePath: spec.srcFilePath,
-        brightness: Number.isFinite(Number(spec.brightness)) ? Number(spec.brightness) : 70,
-        cropRect: cropped.cropRect,
-        cropRotation: cropped.rotation,
-        blurRadius: Number.isFinite(Number(spec.blurRadius)) ? Number(spec.blurRadius) : 0
-      },
-      ...buildAppThemeColorFields(theme.colors)
-    };
     const zip = new window.JSZip();
-    zip.file(`${baseName}.json`, `${prettyJson(exportTheme)}\n`);
-    // App 运行时直接读取 croppedFilePath,不会再根据 cropRect/rotation 重做裁剪。
-    // 源图独立保存,重新编辑时继续使用原图,亮度和模糊由运行时应用。
-    zip.file(exportTheme.backgroundImage.croppedFilePath, cropped.blob);
-    zip.file(exportTheme.backgroundImage.srcFilePath, blob);
-    return await zip.generateAsync({ type: "blob" });
+    const archive = theme.themeArchive;
+    const written = new Map();
+    const reserved = new Set(themes.flatMap((item) => [
+      ...Object.keys(item.themeArchive?.assets || {}),
+      item.themeArchive?.definitionPath || (item.name || "theme").replace(/[\\/:*?"<>|]/g, "_") + ".json"
+    ]));
+    const reserveBackgroundPath = (preferred) => {
+      const path = safeThemeArchivePath(preferred);
+      const dot = path.lastIndexOf(".");
+      const stem = dot > path.lastIndexOf("/") ? path.slice(0, dot) : path;
+      const extension = dot > path.lastIndexOf("/") ? path.slice(dot) : "";
+      let candidate = path;
+      let index = 1;
+      // Legacy Android backgrounds resolve by basename, so generated names must also be globally unique.
+      const occupiedNames = new Set([...reserved, ...written.keys()].map((name) => name.split("/").pop()));
+      while (reserved.has(candidate) || written.has(candidate) || occupiedNames.has(candidate.split("/").pop())) {
+        candidate = stem + ".generated-" + index++ + extension;
+      }
+      reserved.add(candidate);
+      return candidate;
+    };
+    const write = (path, value) => {
+      written.set(path, value);
+      // Count exactly the files we budget; implicit directory entries can exceed the native 512-entry limit.
+      zip.file(path, value, { createFolders: false });
+    };
+    // Keep every original file, including unknown attachments, with its exact bytes.
+    for (const path of Object.keys(archive?.assets || {})) {
+      write(safeThemeArchivePath(path), await readThemeArchiveAsset(theme, path));
+    }
+    for (const current of themes) {
+      const baseName = (current.name || "theme").replace(/[\\/:*?"<>|]/g, "_");
+      const definitionPath = safeThemeArchivePath(current.themeArchive?.definitionPath || baseName + ".json");
+      const exportTheme = buildAppThemeDefinition(current);
+      const exportReference = (path) => {
+        if (!current.themeArchive?.manifest) return path;
+        const directory = definitionPath.includes("/") ? definitionPath.slice(0, definitionPath.lastIndexOf("/") + 1) : "";
+        if (!path.startsWith(directory)) throw new Error("集合包图片必须位于主题定义目录：" + path);
+        return path.slice(directory.length);
+      };
+      for (const ref of collectThemeSurfacePaths(current.themeFields)) {
+        const path = themeArchiveAssetPath(current, ref);
+        if (path === definitionPath || path.toLowerCase().endsWith(".json")) throw new Error("主题贴图不能引用 JSON：" + ref);
+        write(path, await readThemeArchiveAsset(current, path));
+      }
+      if (!current.themeArchive?.manifest) {
+        // ThemeFilesManager resolves single-theme images against ZIP root, even when JSON is wrapped.
+        if (exportTheme.surfaceImages) exportTheme.surfaceImages = Object.fromEntries(Object.entries(exportTheme.surfaceImages)
+          .map(([slot, ref]) => [slot, themeArchiveAssetPath(current, ref)]));
+        Object.values(exportTheme.keySurfaceImages || {}).forEach((images) => {
+          for (const state of ["normal", "pressed"]) if (images[state] != null) images[state] = themeArchiveAssetPath(current, images[state]);
+        });
+      }
+      if (themeHasBackground(current)) {
+        const blob = await readThemeBackgroundBlob(current);
+        if (!blob) throw new Error("主题背景资源缺失，请重新导入完整包");
+        const ext = inferExtensionByMime(blob.type);
+        const spec = buildThemeZipBackgroundSpec(current, ext, baseName);
+        const original = current.themeArchive?.backgroundSpec;
+        const unchangedSource = original && draftBackgroundAssetId(current) === current.themeArchive.backgroundSourceId;
+        const unchangedCrop = unchangedSource && JSON.stringify(spec.cropRect) === JSON.stringify(original.cropRect) && spec.cropRotation === original.cropRotation;
+        const sourcePath = unchangedSource ? themeArchiveAssetPath(current, original.srcFilePath)
+          : reserveBackgroundPath(themeArchiveAssetPath(current, spec.srcFilePath));
+        let cropPath;
+        let croppedBlob;
+        if (unchangedCrop) {
+          cropPath = themeArchiveAssetPath(current, original.croppedFilePath);
+          croppedBlob = await readThemeArchiveAsset(current, cropPath);
+        } else {
+          const cropped = await bakeThemeBackgroundCrop(blob, spec);
+          const preferred = themeArchiveAssetPath(current, spec.croppedFilePath).replace(/\.[^/.]+$/, "") + ".png";
+          cropPath = reserveBackgroundPath(preferred);
+          spec.cropRect = cropped.cropRect;
+          spec.cropRotation = cropped.rotation;
+          croppedBlob = cropped.blob;
+        }
+        if ([cropPath, sourcePath].some((path) => path.toLowerCase().endsWith(".json"))) throw new Error("背景图片不能覆盖 JSON 配置");
+        spec.croppedFilePath = exportReference(cropPath);
+        spec.srcFilePath = exportReference(sourcePath);
+        exportTheme.backgroundImage = { ...stripDraftBackgroundObject(current.backgroundImageObject), ...spec };
+        if (!unchangedCrop || !written.has(cropPath)) write(cropPath, croppedBlob);
+        if (!unchangedSource || !written.has(sourcePath)) write(sourcePath, blob);
+      }
+      write(definitionPath, prettyJson(exportTheme) + "\n");
+    }
+    const mb = 1024 * 1024;
+    const limits = archive?.manifest ? { archive: 128, entry: 64, json: 4, total: 192 } : { archive: 16, entry: 16, json: 1, total: 32 };
+    let total = 0;
+    if (written.size > 512) throw new Error("主题 ZIP 的文件数量超限");
+    for (const [path, value] of written) {
+      const size = typeof value === "string" ? new TextEncoder().encode(value).length : value.size;
+      const limit = path === "manifest.json" ? mb : (path.toLowerCase().endsWith(".json") ? limits.json : limits.entry) * mb;
+      total += size;
+      if (size > limit || total > limits.total * mb) throw new Error("主题 ZIP 的文件大小超限：" + path);
+    }
+    const result = await zip.generateAsync({ type: "blob" });
+    if (result.size > limits.archive * mb) throw new Error("主题 ZIP 超过 " + limits.archive + " MB");
+    return result;
   }
 
   async function exportThemeAsZip(theme) {
     const zipBlob = await buildThemeZipBlob(theme);
-    const baseName = (theme.name || "theme").replace(/[\\/:*?"<>|]/g, "_");
-    downloadBlob(`${baseName}.zip`, zipBlob);
+    const baseName = (theme.themeArchive?.manifest?.name || theme.name || "theme").replace(/[\\/:*?"<>|]/g, "_");
+    downloadBlob(baseName + (theme.themeArchive?.manifest ? ".tgskin" : ".zip"), zipBlob);
   }
 
   async function decodeThemeFromZipFile(file) {
     if (window.EditorLibraries) await window.EditorLibraries.ensure(["jszip"]);
     if (!window.JSZip) throw new Error("JSZip 未加载");
-    if (file.size > 16 * 1024 * 1024) throw new Error("主题 ZIP 超过 16 MB");
+    if (file.size > 128 * 1024 * 1024) throw new Error("主题集合包超过 128 MB");
     const zip = await window.JSZip.loadAsync(await file.arrayBuffer());
-    const entries = Object.values(zip.files).filter((entry) => !entry.dir);
+    const entries = Object.values(zip.files);
     const byPath = new Map();
-    let declaredBytes = 0;
-    const safePath = (raw) => {
-      const path = String(raw).replace(/\\/g, "/");
-      if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").includes("..")) throw new Error(`ZIP 包含无效路径：${raw}`);
-      return path.split("/").filter((part) => part && part !== ".").join("/");
-    };
+    // Validate directory entries too; their payload and count are part of the budget.
     entries.forEach((entry) => {
-      const path = safePath(entry.unsafeOriginalName || entry.name);
-      if (byPath.has(path)) throw new Error(`ZIP 包含重复路径：${path}`);
+      const path = safeThemeArchivePath(entry.unsafeOriginalName || entry.name);
+      if (byPath.has(path)) throw new Error("ZIP 包含重复路径：" + path);
       byPath.set(path, entry);
-      const bytes = entry._data?.uncompressedSize || 0;
-      if (bytes > (path.toLowerCase().endsWith(".json") ? 1024 * 1024 : 16 * 1024 * 1024)) throw new Error(`ZIP 文件过大：${path}`);
-      declaredBytes += bytes;
     });
-    if (entries.length > 256 || declaredBytes > 32 * 1024 * 1024) throw new Error("主题 ZIP 的文件数量或解压大小超限");
-    const definitions = [...byPath.keys()].filter((path) => path.toLowerCase().endsWith(".json"));
-    if (!definitions.length) throw new Error("ZIP 内未找到主题 JSON");
-    if (definitions.length !== 1) throw new Error("ZIP 包含多个 JSON 文件,请仅保留一份主题定义");
-    const definitionPath = definitions[0];
-    const definitionDir = definitionPath.includes("/") ? definitionPath.slice(0, definitionPath.lastIndexOf("/")) : "";
-    const jsonEntry = byPath.get(definitionPath);
-    const raw = await jsonEntry.async("string");
-    if (new TextEncoder().encode(raw).length > 1024 * 1024) throw new Error("主题 JSON 超过 1 MB");
-    const parsed = JSON.parse(raw);
-    const themeData = normalizeImportedThemePayload(parsed);
-    if (themeData.backgroundImage) return themeData;
-
-    const bgObj = themeData.backgroundImageObject;
-    if (!bgObj || typeof bgObj !== "object") return themeData;
-    const fallbackExt = inferExtensionByMime(file.type || "image/png");
-    const relativeBgObj = normalizeThemeBackgroundImageObject({
-      ...bgObj,
-      croppedFilePath: normalizeRelativeThemeAssetPath(bgObj.croppedFilePath, `theme.cropped.${fallbackExt}`),
-      srcFilePath: normalizeRelativeThemeAssetPath(bgObj.srcFilePath, `theme.src.${fallbackExt}`)
-    });
-    if (!relativeBgObj) return themeData;
-    const imageEntry = (ref) => {
-      const path = safePath(ref);
-      const candidates = [...new Set([path, definitionDir ? `${definitionDir}/${path}` : path])]
-        .filter((candidate) => byPath.has(candidate) && candidate !== definitionPath);
-      if (!candidates.length) throw new Error(`ZIP 缺少主题引用的图片：${path}`);
-      if (candidates.length > 1) throw new Error(`主题图片路径有歧义：${path}`);
-      return byPath.get(candidates[0]);
+    const isBundle = byPath.has("manifest.json");
+    const limits = isBundle ? { archive: 128, entry: 64, json: 4, total: 192 } : { archive: 16, entry: 16, json: 1, total: 32 };
+    const mb = 1024 * 1024;
+    if (file.size > limits.archive * mb) throw new Error("主题 ZIP 超过 " + limits.archive + " MB");
+    if (entries.length > 512) throw new Error("主题 ZIP 的文件数量超限");
+    let declaredBytes = 0;
+    for (const [path, entry] of byPath) {
+      const limit = path === "manifest.json" ? mb : (path.toLowerCase().endsWith(".json") ? limits.json : limits.entry) * mb;
+      if ((entry._data?.uncompressedSize || 0) > limit) throw new Error("ZIP 文件过大：" + path);
+      declaredBytes += entry._data?.uncompressedSize || 0;
+    }
+    if (declaredBytes > limits.total * mb) throw new Error("主题 ZIP 的解压大小超限");
+    const staged = new Map();
+    let actualBytes = 0;
+    for (const [path, entry] of byPath) {
+      const blob = await entry.async("blob");
+      const limit = path === "manifest.json" ? mb : (path.toLowerCase().endsWith(".json") ? limits.json : limits.entry) * mb;
+      actualBytes += blob.size;
+      if (blob.size > limit || actualBytes > limits.total * mb) throw new Error("主题 ZIP 的解压大小超限：" + path);
+      if (!entry.dir) staged.set(path, blob.type ? blob : new Blob([blob], { type: inferMimeTypeByName(path) }));
+    }
+    const readJson = async (ref) => {
+      const path = safeThemeArchivePath(ref);
+      const blob = staged.get(path);
+      if (!blob) throw new Error("ZIP 缺少配置：" + path);
+      return JSON.parse(await blob.text());
     };
-    imageEntry(relativeBgObj.croppedFilePath);
-    // Web 编辑和预览根据原图执行 cropRect/rotation,不能把已裁剪图片再裁一次。
-    const imgEntry = imageEntry(relativeBgObj.srcFilePath);
-    const mime = inferMimeTypeByName(imgEntry.name);
-    const blob = await imgEntry.async("blob");
-    if (blob.size > 16 * 1024 * 1024) throw new Error("主题图片超过 16 MB");
-    const typedBlob = blob.type ? blob : new Blob([blob], { type: mime });
-    const previewUrl = URL.createObjectURL(typedBlob);
-    registerDraftBackgroundAsset(previewUrl, typedBlob);
-    return {
-      ...themeData,
-      backgroundImage: previewUrl,
-      backgroundImageObject: relativeBgObj
-    };
+    let manifest = null;
+    let definitions;
+    if (isBundle) {
+      manifest = await readJson("manifest.json");
+      if (manifest?.type !== "tigcitr_theme_bundle" || manifest.version !== 1) throw new Error("不支持此主题集合包版本");
+      if (manifest.layout != null || manifest.soundSet != null) throw new Error("输入法当前不支持集合包内的布局或音效组件");
+      if (typeof manifest.name !== "string" || !manifest.name.trim()) throw new Error("主题集合包缺少名称");
+      [manifest.iconTheme, manifest.fontSet].filter((ref) => ref != null).forEach((ref) => {
+        if (typeof ref !== "object" || Array.isArray(ref) || typeof ref.name !== "string" || typeof ref.entry !== "string" ||
+          (ref.filesDir != null && typeof ref.filesDir !== "string")) throw new Error("集合包组件声明无效");
+        safeThemeArchivePath(ref.entry);
+      });
+      definitions = [safeThemeArchivePath(manifest.themeEntry ?? "theme/theme.json")];
+      const dark = manifest.darkThemeEntry || (staged.has("theme_dark/theme.json") ? "theme_dark/theme.json" : null);
+      if (dark && dark !== definitions[0]) definitions.push(safeThemeArchivePath(dark));
+      if (manifest.iconTheme != null) {
+        const icon = await readJson(manifest.iconTheme.entry);
+        if (!icon || !icon.icons || typeof icon.icons !== "object" || Array.isArray(icon.icons)) throw new Error("集合包图标配置无效");
+        if (Object.values(icon.icons).some((value) => typeof value === "string" && value.startsWith("file:"))) {
+          throw new Error("文件图标请使用图标主题 ZIP，当前输入法不支持在主题集合包内导入");
+        }
+      }
+      if (manifest.fontSet != null) {
+        const font = await readJson(manifest.fontSet.entry);
+        if (!font || typeof font !== "object" || Array.isArray(font)) throw new Error("集合包字体配置无效");
+        const fontPaths = [];
+        const values = (value) => {
+          if (typeof value !== "string" && typeof value !== "number" && !Array.isArray(value)) throw new Error("字体列表格式无效");
+          return (Array.isArray(value) ? value : String(value).split(",")).map((v) => String(v).trim()).filter(Boolean);
+        };
+        const collect = (key, value) => {
+          const names = values(value);
+          if (key.endsWith("_size")) {
+            if (names.length !== 1 || !Number.isFinite(Number(names[0])) || Number(names[0]) < 8 || Number(names[0]) > 72) throw new Error("字号须在8–72sp之间：" + key);
+          } else fontPaths.push(...names);
+        };
+        for (const [key, value] of Object.entries(font)) {
+          if (key === "faces" || key === "font_faces") {
+            if (!Array.isArray(value) || value.length) throw new Error("当前输入法不支持集合包的字符字体规则");
+          } else if (key === "facesEnabled" || key === "font_faces_enabled") {
+            if (value === true || value === "true") throw new Error("当前输入法不支持集合包的字符字体规则");
+          } else if (key === "fonts" || key === "sizes") {
+            if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("字体列表格式无效");
+            Object.entries(value).forEach(([role, names]) => {
+              if (key === "sizes" && (Array.isArray(names) || typeof names === "object")) throw new Error("字号格式无效：" + role);
+              collect(key === "sizes" ? role + "_size" : role, names);
+            });
+          } else collect(key, value);
+        }
+        const prefix = safeThemeArchivePath(manifest.fontSet.filesDir || "fonts/files");
+        for (const name of fontPaths) {
+          if (name.length > 200 || /[\\/:*?"<>|,\u0000-\u001f]/.test(name) || !/\.(ttf|otf|ttc|otc)$/i.test(name)) throw new Error("字体文件名无效：" + name);
+          if (!staged.has(prefix + "/" + name)) throw new Error("集合包缺少字体文件：" + name);
+        }
+      }
+    } else {
+      definitions = [...staged.keys()].filter((path) => path.toLowerCase().endsWith(".json"));
+      if (!definitions.length) throw new Error("ZIP 内未找到主题 JSON");
+      if (definitions.length !== 1) throw new Error("ZIP 包含多个 JSON 文件；双模或集合包必须带原生 manifest.json，未导入任何主题");
+    }
+    const themes = [];
+    for (const definitionPath of definitions) {
+      const theme = normalizeImportedThemePayload(await readJson(definitionPath));
+      const definitionDir = definitionPath.includes("/") ? definitionPath.slice(0, definitionPath.lastIndexOf("/")) : "";
+      const refs = collectThemeSurfacePaths(theme.themeFields);
+      if (theme.backgroundImageObject) refs.push(theme.backgroundImageObject.croppedFilePath, theme.backgroundImageObject.srcFilePath);
+      const references = Object.fromEntries([...new Set(refs)].map((ref) => {
+        const path = safeThemeArchivePath(ref);
+        const localPath = definitionDir ? definitionDir + "/" + path : path;
+        const candidates = [...new Set(isBundle ? [localPath] : [path, localPath])].filter((candidate) => staged.has(candidate));
+        if (!candidates.length) throw new Error("ZIP 缺少主题引用的图片：" + path);
+        if (candidates.length > 1) throw new Error("主题图片路径有歧义：" + path);
+        if (candidates[0].toLowerCase().endsWith(".json")) throw new Error("主题图片不能引用 JSON：" + path);
+        return [ref, candidates[0]];
+      }));
+      theme.themeArchive = { definitionPath, references, backgroundSpec: theme.backgroundImageObject ? deepClone(theme.backgroundImageObject) : null };
+      themes.push(theme);
+    }
+    if (themes.length === 2 && themes[0].isDark === themes[1].isDark) throw new Error("双模皮肤必须包含一浅一深两种配色");
+    // No document or draft mutation occurs until all variants and their components validate.
+    const assets = Object.fromEntries([...staged].map(([path, blob]) => {
+      const url = URL.createObjectURL(blob);
+      registerDraftBackgroundAsset(url, blob, "theme-resource");
+      return [path, state.draftAssetIdByUrl.get(url)];
+    }));
+    const archiveId = generateUuidString();
+    for (const theme of themes) {
+      Object.assign(theme.themeArchive, { id: archiveId, assets, manifest });
+      if (theme.backgroundImageObject) {
+        const sourceId = assets[theme.themeArchive.references[theme.backgroundImageObject.srcFilePath]];
+        theme.backgroundImage = state.draftAssetById.get(sourceId).url;
+        theme.themeArchive.backgroundSourceId = sourceId;
+      }
+    }
+    return themes.length === 1 ? themes[0] : { ...themes[0], bundleThemes: themes };
   }
 
   async function importThemeFromQrLongImage(file) {
@@ -11018,7 +11694,7 @@
       try {
         const theme = currentThemeEntry();
         if (!theme) throw new Error("未找到当前主题");
-        if (themeHasBackground(theme)) {
+        if (themeHasResources(theme)) {
           await exportThemeAsZip(theme);
           setStatus("theme-qr-meta", `已下载主题 ZIP：${theme.name}`, "ok");
           return;
@@ -11249,17 +11925,19 @@
   }
 
   async function enrichImeThemeDataWithPackage(themeData) {
-    if (!themeData?.backgroundImageObject) return themeData;
+    if (!themeData?.name) return themeData;
     try {
       const packaged = await loadThemePackageFromIme(themeData.name);
       return {
         ...themeData,
-        backgroundImage: packaged.backgroundImage || themeData.backgroundImage || "",
-        backgroundImageObject: packaged.backgroundImageObject || themeData.backgroundImageObject
+        themeArchive: packaged.themeArchive,
+        themeFields: { ...themeData.themeFields, ...packaged.themeFields },
+        colors: packaged.colors,
+        backgroundImage: packaged.backgroundImage || "",
+        backgroundImageObject: packaged.backgroundImageObject
       };
     } catch (error) {
-      console.warn("[web-editor] failed to load theme package", themeData.name, error);
-      return themeData;
+      throw new Error(`读取主题「${themeData.name}」资源失败：${error.message}；当前主题库保持不变`);
     }
   }
 
@@ -11388,6 +12066,7 @@
     const builtinCatalog = createBuiltinThemeCatalog();
     const dedup = new Map();
     for (const item of themeList) {
+      if (item?.builtin === true) continue;
       const normalized = normalizeImportedThemePayload(item);
       if (!normalized?.name) continue;
       if (dedup.has(normalized.name)) continue;
@@ -11395,6 +12074,7 @@
       dedup.set(enriched.name, enriched);
     }
     const customCatalog = Array.from(dedup.values()).map((themeData) => ({
+      ...copyThemeCompatibilityState(themeData),
       id: `custom-${Math.random().toString(36).slice(2, 10)}`,
       name: themeData.name,
       imeOriginalName: themeData.name,
@@ -11425,17 +12105,14 @@
     if (!current || current.builtin) {
       throw new Error("内置主题不可直接保存到 IME，请先复制为自定义主题");
     }
-    const payload = {
-      name: current.name,
-      isDark: !!current.isDark,
-      version: APP_THEME_VERSION,
-      ...(current.backgroundImageObject ? { backgroundImage: deepClone(current.backgroundImageObject) } : { backgroundImage: null }),
-      ...buildAppThemeColorFields(current.colors)
-    };
+    if (current.themeArchive?.manifest) {
+      throw new Error("当前手机网页接口仅支持单主题 ZIP；请导出完整 .tgskin 包，再从手机主题页导入全部配色与组件");
+    }
+    const payload = buildAppThemeDefinition(current);
     const oldName = (typeof current.imeOriginalName === "string" && current.imeOriginalName !== current.name)
       ? current.imeOriginalName
       : "";
-    if (themeHasBackground(current)) {
+    if (themeHasResources(current)) {
       const zipBlob = await buildThemeZipBlob({
         ...current,
         colors: deepClone(current.colors),
@@ -12065,7 +12742,8 @@
     "keys.return.next": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11.59 7.41L15.17 11H1v2h14.17l-3.59 3.59L13 18l6-6-6-6-1.41 1.41zM20 6v12h2V6h-2z"/></svg>`,
     "keys.return.previous": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11.41 16.59L7.83 13H22V11H7.83l3.59-3.59L10 6l-6 6 6 6zM3 18V6H1v12z"/></svg>`,
     "keys.return.done": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z"/></svg>`,
-    "keys.language": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95a15.65 15.65 0 00-1.38-3.56A8.03 8.03 0 0118.92 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 015.08 16zm2.95-8H5.08a7.99 7.99 0 014.33-3.56A15.65 15.65 0 008.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 01-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>`,
+    "keys.language": "<svg viewBox=\"0 0 33.6 33.5\" width=\"20\" height=\"20\"><g transform=\"translate(-7.2 -7.3)\"><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M34.8,36c.5.6,1.2,1.1,2.2,1.5s2.2.8,3.8,1.1l-.9,2c-1.5-.4-2.8-.8-3.9-1.4-1-.5-1.8-1.2-2.5-2-.6.7-1.4,1.4-2.4,2-1.1.6-2.4,1.1-4,1.5l-.9-2c1.6-.3,2.9-.7,3.9-1.2.9-.4,1.6-1,2-1.5h-5.6v-1.9h1.5v-3.8h4.6v-1.1h1.9v1.1h4.6v3.8h1.5v1.9s-5.8,0-5.8,0ZM29.7,28.7h-3.3v-1.9h3.3v-1.1h2v1.1h3.3v-1.1h2v1.1h3.3v1.9h-3.3v.8h-2v-.8h-3.3v.8h-2v-.8ZM29.8,34.2h2.5v-1.8h-2.5v1.8ZM34.3,32.3v1.8h2.5v-1.8h-2.5Z\"/><path fill=\"currentColor\" d=\"M23,20h-6.5v5.7h-2.6v-5.7h-6.7v-9.3h6.7v-3.4h2.6v3.4h6.5v9.3ZM13.9,17.3v-4.2h-4v4.2h4ZM20.4,13.2h-3.9v4.2h3.9v-4.2Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M36.3,10.6h-4.6c-.8,0-1.5.7-1.5,1.5s.7,1.5,1.5,1.5h3.9c1.2,0,2.1,1,2.1,2.1v.6h0v3.3c0,.8.7,1.5,1.5,1.5s1.5-.7,1.5-1.5v-4.5c0-2.4-2-4.5-4.5-4.5h.1Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M13.3,40.8h4.6c.8,0,1.5-.7,1.5-1.5s-.7-1.5-1.5-1.5h-3.9c-1.2,0-2.1-1-2.1-2.1v-.6h0v-3.3c0-.8-.7-1.5-1.5-1.5s-1.5.7-1.5,1.5v4.5c0,2.4,2,4.5,4.5,4.5,0,0-.1,0-.1,0Z\"/></g></svg>",
+    "keys.language_ascii": "<svg viewBox=\"0 0 33.6 33.5\" width=\"20\" height=\"20\"><g transform=\"translate(-7.2 -7.3)\"><g transform=\"translate(-21.153424658 -24.225333333) scale(1.082191781 1.226666667)\"><path fill=\"currentColor\" d=\"M34.8,36c.5.6,1.2,1.1,2.2,1.5s2.2.8,3.8,1.1l-.9,2c-1.5-.4-2.8-.8-3.9-1.4-1-.5-1.8-1.2-2.5-2-.6.7-1.4,1.4-2.4,2-1.1.6-2.4,1.1-4,1.5l-.9-2c1.6-.3,2.9-.7,3.9-1.2.9-.4,1.6-1,2-1.5h-5.6v-1.9h1.5v-3.8h4.6v-1.1h1.9v1.1h4.6v3.8h1.5v1.9s-5.8,0-5.8,0ZM29.7,28.7h-3.3v-1.9h3.3v-1.1h2v1.1h3.3v-1.1h2v1.1h3.3v1.9h-3.3v.8h-2v-.8h-3.3v.8h-2v-.8ZM29.8,34.2h2.5v-1.8h-2.5v1.8ZM34.3,32.3v1.8h2.5v-1.8h-2.5Z\"/></g><g transform=\"translate(19.546835443 19.748913043) scale(0.924050633 0.815217391)\"><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M23,20h-6.5v5.7h-2.6v-5.7h-6.7v-9.3h6.7v-3.4h2.6v3.4h6.5v9.3ZM13.9,17.3v-4.2h-4v4.2h4ZM20.4,13.2h-3.9v4.2h3.9v-4.2Z\"/></g><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M36.3,10.6h-4.6c-.8,0-1.5.7-1.5,1.5s.7,1.5,1.5,1.5h3.9c1.2,0,2.1,1,2.1,2.1v.6h0v3.3c0,.8.7,1.5,1.5,1.5s1.5-.7,1.5-1.5v-4.5c0-2.4-2-4.5-4.5-4.5h.1Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M13.3,40.8h4.6c.8,0,1.5-.7,1.5-1.5s-.7-1.5-1.5-1.5h-3.9c-1.2,0-2.1-1-2.1-2.1v-.6h0v-3.3c0-.8-.7-1.5-1.5-1.5s-1.5.7-1.5,1.5v4.5c0,2.4,2,4.5,4.5,4.5,0,0-.1,0-.1,0Z\"/></g></svg>",
     "keys.quickphrase": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 17h3l2-4V7H5v6h3l-2 4zm8 0h3l2-4V7h-6v6h3l-2 4z"/></svg>`,
     "keys.space": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M18 9v4H6V9H4v6h16V9h-2z"/></svg>`,
     "keys.numpad": `<svg viewBox="0 0 24 24" width="20" height="20"><g fill="currentColor"><rect x="4" y="2" width="4" height="4" rx="1"/><rect x="10" y="2" width="4" height="4" rx="1"/><rect x="16" y="2" width="4" height="4" rx="1"/><rect x="4" y="8" width="4" height="4" rx="1"/><rect x="10" y="8" width="4" height="4" rx="1"/><rect x="16" y="8" width="4" height="4" rx="1"/><rect x="4" y="14" width="4" height="4" rx="1"/><rect x="10" y="14" width="4" height="4" rx="1"/><rect x="16" y="14" width="4" height="4" rx="1"/><rect x="4" y="20" width="4" height="4" rx="1"/><rect x="10" y="20" width="10" height="4" rx="1"/></g></svg>`,
@@ -12089,7 +12767,8 @@
     /* IconTheme.kt TOOLBAR_SLOTS 有 toolbar.random_theme,f5a 之前缺;用一个 24 viewBox 的简化「骰子 + 星」代次,不必照抄 App 的 512 viewBox 多 path。 */
     "toolbar.random_theme": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5H5zm3 1.4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zm8 0a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zm-4 4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zm-4 4a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zm8 0a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2z"/></svg>`,
     "toolbar.more": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>`,
-    "toolbar.language_switch": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95a15.65 15.65 0 00-1.38-3.56A8.03 8.03 0 0118.92 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 015.08 16zm2.95-8H5.08a7.99 7.99 0 014.33-3.56A15.65 15.65 0 008.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2z"/></svg>`,
+    "toolbar.language_switch": "<svg viewBox=\"0 0 33.6 33.5\" width=\"20\" height=\"20\"><g transform=\"translate(-7.2 -7.3)\"><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M34.8,36c.5.6,1.2,1.1,2.2,1.5s2.2.8,3.8,1.1l-.9,2c-1.5-.4-2.8-.8-3.9-1.4-1-.5-1.8-1.2-2.5-2-.6.7-1.4,1.4-2.4,2-1.1.6-2.4,1.1-4,1.5l-.9-2c1.6-.3,2.9-.7,3.9-1.2.9-.4,1.6-1,2-1.5h-5.6v-1.9h1.5v-3.8h4.6v-1.1h1.9v1.1h4.6v3.8h1.5v1.9s-5.8,0-5.8,0ZM29.7,28.7h-3.3v-1.9h3.3v-1.1h2v1.1h3.3v-1.1h2v1.1h3.3v1.9h-3.3v.8h-2v-.8h-3.3v.8h-2v-.8ZM29.8,34.2h2.5v-1.8h-2.5v1.8ZM34.3,32.3v1.8h2.5v-1.8h-2.5Z\"/><path fill=\"currentColor\" d=\"M23,20h-6.5v5.7h-2.6v-5.7h-6.7v-9.3h6.7v-3.4h2.6v3.4h6.5v9.3ZM13.9,17.3v-4.2h-4v4.2h4ZM20.4,13.2h-3.9v4.2h3.9v-4.2Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M36.3,10.6h-4.6c-.8,0-1.5.7-1.5,1.5s.7,1.5,1.5,1.5h3.9c1.2,0,2.1,1,2.1,2.1v.6h0v3.3c0,.8.7,1.5,1.5,1.5s1.5-.7,1.5-1.5v-4.5c0-2.4-2-4.5-4.5-4.5h.1Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M13.3,40.8h4.6c.8,0,1.5-.7,1.5-1.5s-.7-1.5-1.5-1.5h-3.9c-1.2,0-2.1-1-2.1-2.1v-.6h0v-3.3c0-.8-.7-1.5-1.5-1.5s-1.5.7-1.5,1.5v4.5c0,2.4,2,4.5,4.5,4.5,0,0-.1,0-.1,0Z\"/></g></svg>",
+    "toolbar.language_switch_ascii": "<svg viewBox=\"0 0 33.6 33.5\" width=\"20\" height=\"20\"><g transform=\"translate(-7.2 -7.3)\"><g transform=\"translate(-21.153424658 -24.225333333) scale(1.082191781 1.226666667)\"><path fill=\"currentColor\" d=\"M34.8,36c.5.6,1.2,1.1,2.2,1.5s2.2.8,3.8,1.1l-.9,2c-1.5-.4-2.8-.8-3.9-1.4-1-.5-1.8-1.2-2.5-2-.6.7-1.4,1.4-2.4,2-1.1.6-2.4,1.1-4,1.5l-.9-2c1.6-.3,2.9-.7,3.9-1.2.9-.4,1.6-1,2-1.5h-5.6v-1.9h1.5v-3.8h4.6v-1.1h1.9v1.1h4.6v3.8h1.5v1.9s-5.8,0-5.8,0ZM29.7,28.7h-3.3v-1.9h3.3v-1.1h2v1.1h3.3v-1.1h2v1.1h3.3v1.9h-3.3v.8h-2v-.8h-3.3v.8h-2v-.8ZM29.8,34.2h2.5v-1.8h-2.5v1.8ZM34.3,32.3v1.8h2.5v-1.8h-2.5Z\"/></g><g transform=\"translate(19.546835443 19.748913043) scale(0.924050633 0.815217391)\"><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M23,20h-6.5v5.7h-2.6v-5.7h-6.7v-9.3h6.7v-3.4h2.6v3.4h6.5v9.3ZM13.9,17.3v-4.2h-4v4.2h4ZM20.4,13.2h-3.9v4.2h3.9v-4.2Z\"/></g><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M36.3,10.6h-4.6c-.8,0-1.5.7-1.5,1.5s.7,1.5,1.5,1.5h3.9c1.2,0,2.1,1,2.1,2.1v.6h0v3.3c0,.8.7,1.5,1.5,1.5s1.5-.7,1.5-1.5v-4.5c0-2.4-2-4.5-4.5-4.5h.1Z\"/><path fill=\"currentColor\" fill-opacity=\"0.45098039215686275\" d=\"M13.3,40.8h4.6c.8,0,1.5-.7,1.5-1.5s-.7-1.5-1.5-1.5h-3.9c-1.2,0-2.1-1-2.1-2.1v-.6h0v-3.3c0-.8-.7-1.5-1.5-1.5s-1.5.7-1.5,1.5v4.5c0,2.4,2,4.5,4.5,4.5,0,0-.1,0-.1,0Z\"/></g></svg>",
     "toolbar.theme": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 22C6.49 22 2 17.51 2 12S6.49 2 12 2s10 4.04 10 9c0 3.31-2.69 6-6 6h-1.77c-.28 0-.5.22-.5.5 0 .12.05.23.13.33.41.47.64 1.06.64 1.67A2.5 2.5 0 0112 22zm0-18c-4.41 0-8 3.59-8 8s3.59 8 8 8c.28 0 .5-.22.5-.5a.54.54 0 00-.14-.35c-.41-.46-.63-1.05-.63-1.65a2.5 2.5 0 012.5-2.5H16c2.21 0 4-1.79 4-4 0-3.86-3.59-7-8-7z"/><circle cx="6.5" cy="11.5" r="1.5" fill="currentColor"/><circle cx="9.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="14.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="11.5" r="1.5" fill="currentColor"/></svg>`,
     "toolbar.icon_theme": `<svg viewBox="0 0 24 24" width="20" height="20"><g transform="translate(0,0) scale(0.5)"><path fill="currentColor" d="M20,5L4,5c-1.1,0 -1.99,0.9 -1.99,2L2,17c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2L22,7c0,-1.1 -0.9,-2 -2,-2zM11,8h2v2h-2L11,8zM11,11h2v2h-2v-2zM8,8h2v2L8,10L8,8zM8,11h2v2L8,13v-2zM7,13L5,13v-2h2v2zM7,10L5,10L5,8h2v2zM16,17L8,17v-2h8v2zM16,13h-2v-2h2v2zM16,10h-2L14,8h2v2zM19,13h-2v-2h2v2zM19,10h-2L17,8h2v2z"/></g><g transform="translate(12,0) scale(0.5)"><path fill="currentColor" d="M12,2C6.49,2 2,6.49 2,12s4.49,10 10,10c1.38,0 2.5,-1.12 2.5,-2.5c0,-0.61 -0.23,-1.2 -0.64,-1.67c-0.08,-0.1 -0.13,-0.21 -0.13,-0.33c0,-0.28 0.22,-0.5 0.5,-0.5H16c3.31,0 6,-2.69 6,-6C22,6.04 17.51,2 12,2zM17.5,13c-0.83,0 -1.5,-0.67 -1.5,-1.5c0,-0.83 0.67,-1.5 1.5,-1.5s1.5,0.67 1.5,1.5C19,12.33 18.33,13 17.5,13zM14.5,9C13.67,9 13,8.33 13,7.5C13,6.67 13.67,6 14.5,6S16,6.67 16,7.5C16,8.33 15.33,9 14.5,9zM5,11.5C5,10.67 5.67,10 6.5,10S8,10.67 8,11.5C8,12.33 7.33,13 6.5,13S5,12.33 5,11.5zM11,7.5C11,8.33 10.33,9 9.5,9S8,8.33 8,7.5C8,6.67 8.67,6 9.5,6S11,6.67 11,7.5z"/></g><g transform="translate(0,12) scale(0.5)"><path fill="currentColor" d="M12,1C10.7,1 9.5997,1.84 9.1797,3L5,3C3.9,3 3,3.9 3,5L3,20C3,21.1 3.9,22 5,22L19,22C20.1,22 21,21.1 21,20L21,5C21,3.9 20.1,3 19,3L14.8203,3C14.4003,1.84 13.3,1 12,1zM12,3A0.75,0.75 0,0 1,12.75 3.75A0.75,0.75 0,0 1,12 4.5A0.75,0.75 0,0 1,11.25 3.75A0.75,0.75 0,0 1,12 3zM5,5L7,5L7,7L17,7L17,5L19,5L19,20L5,20L5,5zM7,8.5L7,10.5L17,10.5L17,8.5L7,8.5zM7,12.5L7,14.5L17,14.5L17,12.5L7,12.5zM7,16.5L7,18.5L14,18.5L14,16.5L7,16.5z"/></g><g transform="translate(12,12) scale(0.5)"><path fill="currentColor" d="M12,15c1.66,0 2.99,-1.34 2.99,-3L15,6c0,-1.66 -1.34,-3 -3,-3S9,4.34 9,6v6c0,1.66 1.34,3 3,3zM17.3,12c0,3 -2.54,5.1 -5.3,5.1S6.7,15 6.7,12L5,12c0,3.42 2.72,6.23 6,6.72L11,22h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"/></g></svg>`,
     "toolbar.input_method_options": `<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`,
@@ -12115,7 +12794,44 @@
     return DEFAULT_ICON_SVGS[slot] || `<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
   }
 
+  function syncIconThemeMetadataUi() {
+    const theme = currentIconThemeEntry();
+    const meta = normalizeIconThemeMetadata(theme || {});
+    const editable = isCurrentIconThemeEditable();
+    for (const [id, value] of [["toolbar", meta.toolbarIconScale], ["key", meta.keyIconScale], ["space", meta.spaceIconScale]]) {
+      const input = el("icon-theme-" + id + "-scale");
+      if (input) { input.value = value === null ? "" : Math.round(value * 100); input.disabled = !editable; }
+    }
+    for (const category of ["function_keys", "letters", "toolbar", "system"]) {
+      const input = el("icon-theme-enable-" + category);
+      if (input) { input.checked = !meta.disabledCategories.includes(category); input.disabled = !editable; }
+    }
+  }
+
+  function bindIconThemeMetadataUi() {
+    for (const [id, field] of [["toolbar", "toolbarIconScale"], ["key", "keyIconScale"], ["space", "spaceIconScale"]]) {
+      el("icon-theme-" + id + "-scale")?.addEventListener("change", event => {
+        const theme = currentIconThemeEntry();
+        if (!theme || !isCurrentIconThemeEditable()) return;
+        const raw = event.target.value;
+        theme[field] = id === "space" && raw === "" ? null : Math.min(200, Math.max(25, Number(raw) || 100)) / 100;
+        syncIconThemeMetadataUi(); syncIconThemeJsonFromState(); scheduleIconPreviewRefresh();
+      });
+    }
+    for (const category of ["function_keys", "letters", "toolbar", "system"]) {
+      el("icon-theme-enable-" + category)?.addEventListener("change", event => {
+        const theme = currentIconThemeEntry();
+        if (!theme || !isCurrentIconThemeEditable()) return;
+        const disabled = new Set(normalizeIconThemeMetadata(theme).disabledCategories);
+        if (event.target.checked) disabled.delete(category); else disabled.add(category);
+        theme.disabledCategories = [...disabled];
+        syncIconThemeJsonFromState(); scheduleIconPreviewRefresh();
+      });
+    }
+  }
+
   function renderIconThemeEditor() {
+    syncIconThemeMetadataUi();
     scheduleIconPreviewRefresh();
     const editable = isCurrentIconThemeEditable();
     setIconThemeJsonEditable(editable);
@@ -12130,6 +12846,7 @@
     return {
       name: theme.name, author: theme.author || "",
       version: theme.version || 1, thumbnailSvg: theme.thumbnailSvg || null,
+      ...serializeIconThemeMetadata(theme),
       icons: deepClone(theme.icons || {})
     };
   }
@@ -12140,6 +12857,7 @@
     return {
       name: theme.name, author: theme.author || "",
       version: theme.version || 1, thumbnail_svg: theme.thumbnailSvg || null,
+      ...serializeIconThemeMetadata(theme, true),
       icons: deepClone(theme.icons || {})
     };
   }
@@ -12335,6 +13053,8 @@
     if (!IME_API_BASE) return;
     const data = await imeApiRequest("/api/v1/icon-theme");
     if (data && Array.isArray(data.themes)) {
+      state.iconThemeBridgeMetadataSupported = data.capabilities?.iconThemeMetadata === true ||
+        data.themes.some(raw => ["toolbarIconScale", "toolbar_icon_scale", "keyIconScale", "key_icon_scale", "disabledCategories", "disabled_categories"].some(key => Object.hasOwn(raw, key)));
       // Invalidate late responses as well as cached blobs when reloading from IME.
       iconThemePreviewGeneration++;
       iconThemePreviewCache.forEach(url => URL.revokeObjectURL(url));
@@ -12345,6 +13065,8 @@
         author: raw.author || "",
         version: raw.version || 1,
         builtin: !!raw.builtin,
+        ...normalizeIconThemeMetadata(raw),
+        imeIconMetadataIncomplete: !state.iconThemeBridgeMetadataSupported,
         thumbnailSvg: raw.thumbnailSvg || null,
         icons: raw.icons || {}
       }));
@@ -12362,7 +13084,10 @@
             if (isFileIconRef(value)) fetchIconFilePreview(theme.name, slot, value);
           }
         }
-        setStatus("icon-theme-editor-status", `已从 IME 读取 ${themes.length} 个图标主题`, "ok");
+        setStatus("icon-theme-editor-status", state.iconThemeBridgeMetadataSupported
+          ? `已从 IME 读取 ${themes.length} 个图标主题`
+          : `已读取 ${themes.length} 个图标主题。当前手机接口未提供图标缩放和分类设置；请在手机导出主题包后导入，以保留完整配置。`,
+          state.iconThemeBridgeMetadataSupported ? "ok" : "warn");
       }
     }
   }
@@ -12372,6 +13097,13 @@
     const theme = currentIconThemeEntry();
     if (!theme || theme.builtin) {
       setStatus("icon-theme-editor-status", "请先选择或新建可编辑的主题", "err");
+      return;
+    }
+    const metadata = normalizeIconThemeMetadata(theme);
+    const hasExtendedSettings = metadata.toolbarIconScale !== 1 || metadata.keyIconScale !== 1 ||
+      metadata.spaceIconScale !== null || metadata.disabledCategories.length > 0 || Object.keys(metadata.iconThemeExtra).length > 0;
+    if (!state.iconThemeBridgeMetadataSupported && (theme.imeIconMetadataIncomplete || hasExtendedSettings)) {
+      setStatus("icon-theme-editor-status", "当前手机接口不能完整保存图标缩放和分类设置。请导出 JSON 或 ZIP，再在手机导入。", "err");
       return;
     }
     // Collect local data URIs that need uploading as files
@@ -12392,6 +13124,7 @@
       name: theme.name,
       author: theme.author || "",
       version: theme.version || 1,
+      ...serializeIconThemeMetadata(theme),
       thumbnailSvg: theme.thumbnailSvg || null,
       icons: cleanIcons
     };
@@ -12547,6 +13280,7 @@
       author: parsed.author || "",
       version: parsed.version || 1,
       builtin: false,
+      ...normalizeIconThemeMetadata(parsed),
       thumbnailSvg: readIconThemeThumbnail(parsed),
       icons
     };
@@ -12583,6 +13317,7 @@
       author: parsed.author || "",
       version: parsed.version || 1,
       builtin: false,
+      ...normalizeIconThemeMetadata(parsed),
       thumbnailSvg: readIconThemeThumbnail(parsed),
       icons: deepClone(parsed.icons && typeof parsed.icons === "object" ? parsed.icons : {})
     };
@@ -12716,6 +13451,7 @@
   }
 
   function initIconThemeTab() {
+    bindIconThemeMetadataUi();
     el("icon-theme-create-new").addEventListener("click", () => {
       const id = `custom-${generateIconThemeUuid()}`;
       const name = nextIconThemeName("New Theme");
@@ -12772,7 +13508,8 @@
         const theme = {
           id: `custom-${generateIconThemeUuid()}`, name: nextIconThemeName(parsed.name || "Imported"),
           author: parsed.author || "", version: parsed.version || 1, builtin: false,
-          thumbnailSvg: readIconThemeThumbnail(parsed), icons: parsed.icons || {}
+          ...normalizeIconThemeMetadata(parsed),
+      thumbnailSvg: readIconThemeThumbnail(parsed), icons: parsed.icons || {}
         };
         state.iconThemeCatalog.unshift(theme);
         state.selectedIconThemeId = theme.id;
@@ -12803,7 +13540,8 @@
           const theme = {
             id: `custom-${generateIconThemeUuid()}`, name: nextIconThemeName(parsed.name || "Imported"),
             author: parsed.author || "", version: parsed.version || 1, builtin: false,
-            thumbnailSvg: parsed.thumbnailSvg || null, icons: parsed.icons || {}
+            ...normalizeIconThemeMetadata(parsed),
+            thumbnailSvg: readIconThemeThumbnail(parsed), icons: parsed.icons || {}
           };
           state.iconThemeCatalog.unshift(theme);
           state.selectedIconThemeId = theme.id;
@@ -12899,6 +13637,7 @@
         popup: state.popupEntries || {},
         symbols: window.F5aSymbolPanel?.snapshot?.(),
         themes: (state.themeCatalog || []).map((t) => ({
+          ...copyThemeCompatibilityState(t),
           id: t.id, name: t.name, builtin: !!t.builtin, isDark: !!t.isDark,
           colors: t.colors, backgroundImage: t.backgroundImage && String(t.backgroundImage).startsWith("blob:") ? "" : t.backgroundImage,
           backgroundImageObject: stripDraftBackgroundObject(t.backgroundImageObject),
@@ -12909,6 +13648,8 @@
         themeAppSync: state.themeAppSync,
         iconThemes: (state.iconThemeCatalog || []).map((t) => ({
           id: t.id, name: t.name, author: t.author || "", version: t.version || 1, builtin: !!t.builtin, icons: t.icons,
+          ...normalizeIconThemeMetadata(t),
+          imeIconMetadataIncomplete: !!t.imeIconMetadataIncomplete,
           thumbnailSvg: t.thumbnailSvg || null
         })),
         selectedIconThemeId: state.selectedIconThemeId,
@@ -12975,7 +13716,7 @@
           : state.themeCatalog[0]?.id || state.selectedThemeId;
       }
       if (Array.isArray(snap.iconThemes)) {
-        state.iconThemeCatalog = snap.iconThemes.map((t) => ({ ...t, thumbnailSvg: t.thumbnailSvg || null }));
+        state.iconThemeCatalog = snap.iconThemes.map((t) => ({ ...t, ...normalizeIconThemeMetadata(t), thumbnailSvg: t.thumbnailSvg || null }));
         state.selectedIconThemeId = state.iconThemeCatalog.some((t) => t.id === snap.selectedIconThemeId)
           ? snap.selectedIconThemeId
           : state.iconThemeCatalog[0]?.id || state.selectedIconThemeId;
@@ -13066,7 +13807,7 @@
     // 仅当草稿包含至少一份用户文档时才恢复，避免空草稿覆盖内置初始数据
     const hasContent = (snap.layout && Object.keys(snap.layout).length) || (Array.isArray(snap.themes) && snap.themes.some((t) => !t.builtin));
     if (!hasContent) return false;
-    const assetIds = [...new Set((Array.isArray(snap.themes) ? snap.themes : []).map((t) => t.backgroundAssetId).filter(Boolean))];
+    const assetIds = [...new Set((Array.isArray(snap.themes) ? snap.themes : []).flatMap(themeDraftAssetIds))];
     try {
       const assets = await window.F5aDraftAssets.load(assetIds);
       assets.forEach((blob, id) => {
@@ -13173,7 +13914,7 @@
         if (typeof raw.kbToolbarStatus === "boolean") state.previewKbToolbarStatus = raw.kbToolbarStatus;
         if (typeof raw.kbToolbarExtra === "string") state.previewKbToolbarExtra = raw.kbToolbarExtra;
         if (["auto", "portrait", "landscape"].includes(raw.orientation)) state.previewOrientation = raw.orientation;
-        if (["sidebar", "bottom"].includes(raw.symbolStyle)) state.previewSymbolStyle = raw.symbolStyle;
+        if (["sidebar", "bottom", "swan"].includes(raw.symbolStyle)) state.previewSymbolStyle = raw.symbolStyle;
       }
     } catch (_) {}
   }
@@ -13226,43 +13967,114 @@
   // 图标来源与图标主题面板一致：内联 SVG → svg；本地 blob/data → url；
   // file: 走 fetchIconFilePreview 的缓存，请求完成后主动刷新当前主题预览；
   // 都没有则回落内置默认矢量（与 App 的 defaultIcon 对齐）。
+  function resolveToolbarPreviewState() {
+    const preview = state.previewToolbarStates || {};
+    const activeIds = [];
+    if (state.previewSplit) activeIds.push("split_keyboard");
+    if (preview.floating) activeIds.push("floating_toggle");
+    if (preview.oneHanded) activeIds.push("one_handed_keyboard");
+    if (preview.voice) activeIds.push("voice_input");
+    if (currentThemeEntry()?.isDark) activeIds.push("theme_toggle");
+    return { activeIds, ascii: !!preview.ascii };
+  }
+
+  const toolbarDrawableSlots = {
+    ic_baseline_undo_24: "toolbar.undo", ic_baseline_redo_24: "toolbar.redo", ic_cursor_move: "toolbar.cursor_move",
+    ic_floating_toggle_24: "toolbar.floating_toggle", ic_split_keyboard_24: "toolbar.split_keyboard", ic_clipboard: "toolbar.clipboard",
+    ic_baseline_keyboard_voice_24: "system.voice_input", ic_baseline_more_horiz_24: "toolbar.more",
+    ic_theme_light_dark_24: "toolbar.theme_toggle", ic_random_theme_24: "toolbar.random_theme",
+    ic_language_switch_zh: "toolbar.language_switch", ic_language_switch_ascii: "toolbar.language_switch_ascii",
+    ic_baseline_palette_24: "toolbar.theme", ic_icon_theme_24: "toolbar.icon_theme", ic_baseline_language_24: "toolbar.settings_ime",
+    ic_baseline_keyboard_24: "toolbar.virtual_keyboard", ic_baseline_library_books_24: "toolbar.rime_schema_menu",
+    ic_baseline_sync_24: "toolbar.reload_config", ic_baseline_keyboard_tab_24: "toolbar.one_handed_keyboard",
+    ic_baseline_tune_24: "toolbar.settings_global", ic_baseline_text_format_24: "toolbar.edit_fontset",
+    ic_auto_awesome_24: "toolbar.ai_assistant", ic_baseline_code_24: "toolbar.js_tools",
+    ic_baseline_arrow_drop_down_24: "system.hide_keyboard", ic_baseline_arrow_back_24: "system.back"
+  };
+
   function toolbarPreviewIconFor(button) {
     if (!button) return null;
-    const slot = button.slot;
-    let entry = null;
-    try { entry = currentIconThemeEntry(); } catch (_) {}
-    const raw = entry && entry.icons ? entry.icons[slot] : null;
-    if (typeof raw === "string" && raw.trim()) {
+    const slot = button.slot || "toolbar." + button.id;
+    const preview = resolveToolbarPreviewState();
+    const slots = [];
+    if (preview.activeIds.includes(button.id)) slots.push(slot + "_active");
+    if (button.id === "language_switch" && preview.ascii) slots.push("toolbar.language_switch_ascii");
+    slots.push(slot);
+    if (button.id === "voice_input") slots.push("system.voice_input");
+    const entry = currentIconThemeEntry();
+    const fromValue = (raw, selectedSlot, scale) => {
+      if (typeof raw !== "string" || !raw.trim()) return null;
       const value = raw.trim();
-      const svg = inlineSvgSource(value);
-      if (svg) return { kind: "svg", value: svg };
-      if (isInlineXmlDrawableValue(value)) {
-        const svg = vectorDrawableToSvg(value);
-        if (svg) return { kind: "svg", value: svg };
-      }
-      if (isLocalIconRef(value)) return { kind: "url", value };
+      const svg = inlineSvgSource(value) || (isInlineXmlDrawableValue(value) ? vectorDrawableToSvg(value) : null);
+      if (svg) return { kind: "svg", value: svg, scale };
+      if (isLocalIconRef(value)) return { kind: "url", value, scale };
       if (isFileIconRef(value)) {
-        const themeName = entry && entry.name ? entry.name : null;
-        const cached = themeName ? iconThemePreviewCache.get(iconPreviewCacheKey(themeName, slot, value)) : null;
-        if (cached) return { kind: "url", value: cached };
-        if (themeName) { try { fetchIconFilePreview(themeName, slot, value); } catch (_) {} }
+        const cached = entry?.name ? iconThemePreviewCache.get(iconPreviewCacheKey(entry.name, selectedSlot, value)) : null;
+        if (cached) return { kind: "url", value: cached, scale };
+        if (entry?.name) fetchIconFilePreview(entry.name, selectedSlot, value).catch(() => {});
         return null;
       }
       return { kind: "text", value };
+    };
+    const configuredIcon = button.id === "language_switch" && preview.ascii ? button.iconAscii ?? button.icon : button.icon;
+    const configured = typeof button.text === "string" && button.text.length ? { kind: "text", value: button.text }
+      : typeof configuredIcon === "string" && isFileIconRef(configuredIcon) && entry?.icons?.[slot] === configuredIcon
+        ? fromValue(configuredIcon, slot, 1)
+      : toolbarDrawableSlots[configuredIcon] && DEFAULT_ICON_SVGS[toolbarDrawableSlots[configuredIcon]]
+        ? { kind: "svg", value: DEFAULT_ICON_SVGS[toolbarDrawableSlots[configuredIcon]] } : null;
+    if (slot.startsWith("system.") && configured) return configured;
+    for (const candidate of slots) {
+      const themed = fromValue(iconThemeValueForSlot(candidate), candidate, iconThemeScaleForSlot(candidate));
+      if (themed) return themed;
     }
-    const fallback = DEFAULT_ICON_SVGS[slot];
-    if (fallback) return { kind: "svg", value: fallback };
-    return null;
+    if (configured) return configured;
+    const fallbackSlot = button.id === "language_switch" && preview.ascii ? "toolbar.language_switch_ascii" : slot;
+    const fallback = DEFAULT_ICON_SVGS[fallbackSlot] || (button.id === "voice_input" ? DEFAULT_ICON_SVGS["system.voice_input"] : null);
+    return fallback ? { kind: "svg", value: fallback } : null;
+  }
+
+  function toolbarPreviewButton(config, fallback = null) {
+    const TB = window.F5aToolbarPreview;
+    const known = (TB?.ALL_BUTTONS || []).concat(Object.values(TB?.SYSTEM_BUTTONS || {})).find(button => button.id === config?.id);
+    const base = known || fallback || { id: config.id, slot: "toolbar." + config.id, label: config.id };
+    return { ...base, ...config, label: config.label || base.label };
+  }
+
+  function setToolbarPreviewLayout(raw) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(raw.kawaiiBarButtons) || !Array.isArray(raw.statusAreaButtons)) {
+      throw new Error("按钮配置必须包含 kawaiiBarButtons 和 statusAreaButtons 数组");
+    }
+    const buttons = raw.kawaiiBarButtons.concat(raw.statusAreaButtons, [raw.toolbarToggleButton, raw.hideKeyboardButton].filter(value => value != null));
+    for (const button of buttons) {
+      if (!button || typeof button !== "object" || typeof button.id !== "string" || !button.id.trim()) throw new Error("按钮必须有非空 id");
+      for (const field of ["icon", "iconAscii", "label", "text"]) {
+        if (button[field] != null && typeof button[field] !== "string") throw new Error("按钮 " + button.id + " 的 " + field + " 必须是文字");
+      }
+    }
+    state.previewButtonsLayout = deepClone(raw);
   }
 
   function toolbarPreviewButtons() {
     const TB = window.F5aToolbarPreview;
     if (!TB || !Array.isArray(TB.KAWAII_BUTTONS)) return undefined;
-    const extraId = state.previewKbToolbarExtra;
-    if (!extraId) return undefined;
-    const extra = (TB.ALL_BUTTONS || []).find((button) => button.id === extraId);
-    if (!extra || TB.KAWAII_BUTTONS.some((button) => button.id === extra.id)) return undefined;
-    return TB.KAWAII_BUTTONS.concat([extra]);
+    const configured = state.previewButtonsLayout?.kawaiiBarButtons;
+    const buttons = (Array.isArray(configured) ? configured.map(button => toolbarPreviewButton(button)) : TB.KAWAII_BUTTONS.slice())
+      .filter(button => button.id !== "more");
+    const extra = (TB.ALL_BUTTONS || []).find(button => button.id === state.previewKbToolbarExtra);
+    if (extra && !buttons.some(button => button.id === extra.id)) buttons.push(extra);
+    return buttons;
+  }
+
+  function toolbarPreviewStatusButtons() {
+    const configured = state.previewButtonsLayout?.statusAreaButtons;
+    return Array.isArray(configured) ? configured.map(button => toolbarPreviewButton(button)) : undefined;
+  }
+
+  function toolbarPreviewEdgeButton(edge) {
+    const TB = window.F5aToolbarPreview;
+    const fallback = edge === "toggle" ? TB.SYSTEM_BUTTONS.toggle : TB.SYSTEM_BUTTONS.hide;
+    const configured = state.previewButtonsLayout?.[edge === "toggle" ? "toolbarToggleButton" : "hideKeyboardButton"];
+    return configured ? toolbarPreviewButton(configured, fallback) : fallback;
   }
 
   function renderKeyboardToolbarPreviewHtml(previewMetrics, keyboardRenderWidth) {
@@ -13278,7 +14090,8 @@
       colors: resolveToolbarPreviewColors(),
       iconFor: toolbarPreviewIconFor,
       buttons: toolbarPreviewButtons(),
-      activeIds: []
+      toggleButton: toolbarPreviewEdgeButton("toggle"), hideButton: toolbarPreviewEdgeButton("hide"),
+      activeIds: resolveToolbarPreviewState().activeIds
     });
     return html ? `<div class="kb-tb-host">${html}</div>` : "";
   }
@@ -13293,7 +14106,8 @@
       pxPerDp: previewToolbarPxPerDp(previewMetrics, keyboardRenderWidth),
       colors: resolveToolbarPreviewColors(),
       iconFor: toolbarPreviewIconFor,
-      activeIds: []
+      statusButtons: toolbarPreviewStatusButtons(),
+      activeIds: resolveToolbarPreviewState().activeIds
     });
     return html ? `<div class="kb-tb-host kb-tb-host-status">${html}</div>` : "";
   }
@@ -13310,6 +14124,10 @@
     if (symbolStyle) symbolStyle.value = state.previewSymbolStyle;
     const symbolStyleCell = el("pt-symbol-style-cell");
     if (symbolStyleCell) symbolStyleCell.hidden = !symbolPanel;
+    const symbolSearchCell = el("pt-symbol-search-cell");
+    if (symbolSearchCell) symbolSearchCell.hidden = !symbolPanel || state.previewSymbolStyle !== "swan" || window.F5aSymbolPanel?.getState().kind === "symbols";
+    const symbolSearch = el("pt-symbol-search");
+    if (symbolSearch) symbolSearch.value = state.previewSymbolQuery;
     ["pt-height", "pt-corner", "pt-gap-h", "pt-gap-v", "pt-gboard-style", "pt-hints"].forEach((id) => {
       const input = el(id);
       if (input) input.disabled = textEditor;
@@ -13400,7 +14218,7 @@
       });
     });
     [["pt-orientation", "previewOrientation", ["auto", "portrait", "landscape"]],
-     ["pt-symbol-style", "previewSymbolStyle", ["sidebar", "bottom"]]].forEach(([id, prop, values]) => {
+     ["pt-symbol-style", "previewSymbolStyle", ["sidebar", "bottom", "swan"]]].forEach(([id, prop, values]) => {
       el(id)?.addEventListener("change", (e) => {
         if (!values.includes(e.target.value)) return;
         state[prop] = e.target.value;
@@ -13408,6 +14226,10 @@
         syncPreviewToolbarUi();
         renderLayoutPreview();
       });
+    });
+    el("pt-symbol-search")?.addEventListener("input", (e) => {
+      state.previewSymbolQuery = e.target.value;
+      renderLayoutPreview();
     });
     el("pt-height")?.addEventListener("change", (e) => {
       try {
@@ -13489,6 +14311,30 @@
       saveLocalSplitPrefs();
       syncPreviewToolbarUi();
       renderLayoutPreview();
+    });
+    for (const name of ["ascii", "floating", "oneHanded", "voice"]) {
+      el("pt-toolbar-" + name)?.addEventListener("change", event => {
+        state.previewToolbarStates = { ...(state.previewToolbarStates || {}), [name]: !!event.target.checked };
+        renderLayoutPreview();
+      });
+    }
+    el("pt-toolbar-config-load")?.addEventListener("click", () => el("pt-toolbar-config-file")?.click());
+    el("pt-toolbar-config-file")?.addEventListener("change", async event => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      try {
+        setToolbarPreviewLayout(JSON.parse(await file.text()));
+        state.previewKbToolbarExtra = "";
+        setStatus("pt-toolbar-config-status", "已载入：" + file.name + "（仅预览）", "ok");
+        syncPreviewToolbarUi(); renderLayoutPreview();
+      } catch (error) { setStatus("pt-toolbar-config-status", "载入失败：" + error.message, "err"); }
+      finally { event.target.value = ""; }
+    });
+    el("pt-toolbar-config-reset")?.addEventListener("click", () => {
+      state.previewButtonsLayout = null;
+      state.previewKbToolbarExtra = "";
+      setStatus("pt-toolbar-config-status", "默认按钮配置", "");
+      syncPreviewToolbarUi(); renderLayoutPreview();
     });
     el("pt-kb-toolbar-extra")?.addEventListener("change", (e) => {
       state.previewKbToolbarExtra = String(e.target.value || "");
@@ -13697,6 +14543,7 @@
       const thumb = readIconThemeThumbnail(parsed);
       if (thumb !== null || parsed.thumbnail_svg === null || parsed.thumbnailSvg === null) theme.thumbnailSvg = thumb;
       if (parsed.icons && typeof parsed.icons === "object") theme.icons = parsed.icons;
+      Object.assign(theme, normalizeIconThemeMetadata(parsed));
       renderIconThemeEditor();
       syncIconThemeJsonFromState();
       setStatus("icon-theme-json-status", "JSON 已应用到当前图标主题", "ok");

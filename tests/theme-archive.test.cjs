@@ -48,7 +48,7 @@ function decoder(entries) {
     name, unsafeOriginalName: name, dir: false, _data: { uncompressedSize: Buffer.byteLength(data) },
     async: async (type) => type === 'blob' ? new Blob([data]) : data,
   }]));
-  const { api } = loadApp({ JSZip: { loadAsync: async () => ({ files }) }, DraftAssets: { save: async () => {} } });
+  const { api } = loadApp({ JSZip: { loadAsync: async () => ({ files }) }, DraftAssets: { save: async () => {}, saveThemeResource: async () => {} } });
   return { api, load: () => api.decodeThemeFromZipFile({ size: 100, type: 'application/zip', arrayBuffer: async () => new ArrayBuffer(0) }) };
 }
 const pictured = (paths = {}) => JSON.stringify(rawTheme('2.1', { backgroundImage: {

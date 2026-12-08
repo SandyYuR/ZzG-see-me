@@ -1,16 +1,16 @@
 /* 按键图标槽位：目录、自动推断、预览与颜色字面量。
- * 对照 app 的 IconTheme.ALL_SLOTS（114）与 ColorLiteral.kt 的解析规则。 */
+ * 对照 app 的 IconTheme.ALL_SLOTS（132）与 ColorLiteral.kt 的解析规则。 */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./dom-app-harness.cjs');
 
-test('图标槽位目录覆盖 app 的 114 个槽位', () => {
+test('图标槽位目录覆盖 app 的 132 个槽位', () => {
   const { api } = loadApp();
   const all = api.iconThemeSlotsAll;
-  assert.equal(all.length, 114);
-  assert.equal(new Set(all).size, 114, '槽位不能重复');
-  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 114);
-  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([28, 6, 26, 20, 26, 8]));
+  assert.equal(all.length, 132);
+  assert.equal(new Set(all).size, 132, '槽位不能重复');
+  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 132);
+  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([33, 12, 26, 20, 33, 8]));
   for (const slot of ['keys.letter.q', 'keys.numpad.add', 'text_editor.layout', 'toolbar.split_keyboard', 'system.clipboard_search']) {
     assert.ok(all.includes(slot), `缺少槽位 ${slot}`);
   }
@@ -80,12 +80,12 @@ test('预览按当前图标主题渲染 mask / img / 文本', () => {
   assert.match(html, /layout-key-icon-text/);
 });
 
-test('图标主题面板渲染全部 114 个槽位并支持筛选', () => {
+test('图标主题面板渲染全部 132 个槽位并支持筛选', () => {
   const { api, doc } = loadApp();
   api.renderIconThemeSlots();
   const root = doc.getElementById('icon-theme-slots');
-  assert.equal(root.querySelectorAll('.icon-slot-row').length, 114);
-  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /114/);
+  assert.equal(root.querySelectorAll('.icon-slot-row').length, 132);
+  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /132/);
   api.state.iconThemeSlotFilter = 'letter.q';
   api.renderIconThemeSlots();
   assert.equal(root.querySelectorAll('.icon-slot-row').length, 1);
@@ -109,4 +109,33 @@ test('颜色字面量支持 #RGB/#ARGB/#RRGGBB/#AARRGGBB', () => {
   assert.equal(parse('  #fff  '), -1);
   assert.throws(() => parse('#12'), /颜色格式无效/);
   assert.throws(() => parse('abc'), /颜色必须是整数/);
+});
+
+
+test('新版图标元数据保留三种倍率、禁用分类及未知字段，文件用snake_case', () => {
+  const {api} = loadApp();
+  const raw = {name:'demo',toolbar_icon_scale:1.5,key_icon_scale:0.75,space_icon_scale:null,disabled_categories:['letters','future'],futureOption:{value:7}};
+  const meta = api.normalizeIconThemeMetadata(raw);
+  const file = api.serializeIconThemeMetadata(meta,true);
+  assert.equal(file.toolbar_icon_scale,1.5);
+  assert.equal(file.key_icon_scale,0.75);
+  assert.equal(file.space_icon_scale,null);
+  assert.deepEqual(JSON.parse(JSON.stringify(file.disabled_categories)),['letters','future']);
+  assert.deepEqual(JSON.parse(JSON.stringify(file.futureOption)),{value:7});
+  assert.ok(!Object.hasOwn(file,'toolbarIconScale'));
+  const bridge = api.serializeIconThemeMetadata(meta);
+  assert.equal(bridge.toolbarIconScale,1.5);
+  assert.ok(!Object.hasOwn(bridge,'toolbar_icon_scale'));
+  const theme = api.currentIconThemeEntry();
+  Object.assign(theme,meta);
+  theme.icons = {'keys.letter.a':'letter','keys.space':'space','toolbar.undo':'undo','system.back':'back'};
+  assert.equal(api.iconThemeValueForSlot('keys.letter.a'),null);
+  assert.equal(api.iconThemeValueForSlot('keys.space'),'space');
+  assert.equal(api.iconThemeScaleForSlot('keys.space'),0.75);
+  assert.equal(api.iconThemeScaleForSlot('text_editor.cut'),0.75);
+  assert.equal(api.iconThemeScaleForSlot('toolbar.undo'),1.5);
+  theme.spaceIconScale=2;
+  assert.equal(api.iconThemeScaleForSlot('keys.space'),2);
+  theme.toolbarIconScale=30;
+  assert.equal(api.iconThemeScaleForSlot('system.back'),2);
 });

@@ -19,7 +19,7 @@ test('真实大同八个共键使用两枚已有图标，保留标签、输入�
   assert.deepEqual(pairs.map(key => key.displayText), ['W E','R T','I O','S D','F G','J K','X C','B N']);
   for (const key of pairs) {
     const slots = key.displayText.toLowerCase().split(' ').map(letter => 'keys.letter.' + letter);
-    assert.deepEqual(plain(api.keyFaceSpec(key)), { kind:'pair', slots });
+    assert.deepEqual(plain(api.keyFaceSpec(key)), { kind:'group', slots });
     assert.ok(slots.every(slot => api.faceSvgSource(watercolor.icons[slot])));
     assert.ok(api.previewKeyFaceHtml(key).includes(`class="layout-key-face-fallback">${key.displayText}<`));
     assert.equal(api.automaticIconSlotOf(key), null);
@@ -31,7 +31,8 @@ test('双字母需要匹配第一个 ASCII 键及真实单步点击，显式槽�
   const { api } = loadApp();
   const key = {type:'MacroKey',label:'X',tap:tap('x'),displayText:'X C'};
   assert.deepEqual(plain(api.letterFacePair(key)), ['keys.letter.x','keys.letter.c']);
-  for (const displayText of ['XC',' X C','X  C','X/C','C X','X Ｃ','label']) assert.equal(api.letterFacePair({...key,displayText}), null);
+  assert.deepEqual(plain(api.letterFacePair({...key, displayText:'XC'})), ['keys.letter.x','keys.letter.c']);
+  for (const displayText of [' X C','X  C','X/C','C X','X Ｃ','label']) assert.equal(api.letterFacePair({...key,displayText}), null);
   for (const macro of [[{type:'text',text:'x'}], [{keys:[{fcitx:'X'}]}], [{type:'tap',keys:[{android:52}]}],
                         [...tap('X').macro,...tap('C').macro], [{type:'tap',keys:[{fcitx:'X'},{fcitx:'C'}]}]]) {
     assert.equal(api.letterFacePair({...key,tap:{macro}}), null);
@@ -116,4 +117,45 @@ test('真实水彩深色模式仅替换近黑笔画，保留灰阶、装饰和�
   const output = api.keyFaceSvgAtSize(multiple,32,32,'#aabbcc');
   assert.match(output,/fill="#aabbcc" fill-opacity=".25"/);
   assert.match(output,/stroke="#313131" data-fill="#303030"/);
+});
+
+
+test('真实 Sandy 九键标签按数字2至9匹配整组字母，非T9标签和复杂宏回退', () => {
+  const {api} = loadApp();
+  const keys = Object.values(readLayout('Sandy-数字行26+万象九键').rime.wanxiang_t9).flat(2);
+  const groups = keys.filter(key => api.letterFaceGroup(key));
+  assert.ok(groups.some(key => api.letterFaceGroup(key).length === 3));
+  assert.ok(groups.some(key => api.letterFaceGroup(key).length === 4));
+  for (const [digit, letters] of Object.entries({2:'ABC',3:'DEF',4:'GHI',5:'JKL',6:'MNO',7:'PQRS',8:'TUV',9:'WXYZ'})) {
+    const key = {type:'MacroKey',label:letters,tap:tap(digit)};
+    assert.deepEqual(plain(api.letterFaceGroup(key)), [...letters.toLowerCase()].map(letter => 'keys.letter.' + letter));
+    assert.deepEqual(plain(api.letterFaceGroup({...key, displayText:[...letters].join(' ')})), plain(api.letterFaceGroup(key)));
+    assert.equal(api.letterFaceGroup({...key,tap:tap('KP_'+digit)}),null);
+    assert.equal(api.letterFaceGroup({...key,displayText:'ABCDE'}),null);
+    assert.equal(api.letterFaceGroup({...key,displayText:'XYZ'}),null);
+    assert.equal(api.letterFaceGroup({...key,iconSlot:'keys.space'}),null);
+  }
+  assert.deepEqual(plain(api.letterFaceGroup({type:'AlphabetKey',main:'a',displayText:'ABCD'})), ['keys.letter.a','keys.letter.b','keys.letter.c','keys.letter.d']);
+});
+
+test('三四字母压缩透明区后等比缩小，全主区字母共用最紧尺寸；数字与辅助区不参与', () => {
+  const {api} = loadApp();
+  const ink = [[2,13],[2,13],[2,13],[2,13]];
+  const four = api.keyFaceGroupPlacement(16,24,ink);
+  assert.equal(four.height,8);
+  assert.equal(four.width,24);
+  assert.equal(four.fittingSize,8);
+  assert.equal(api.keyFaceGroupPlacement(16,24,[ink[0],null,ink[2],ink[3]]),null);
+  const wide = api.keyFaceGroupPlacement(16,64,ink);
+  assert.equal(wide.height,16);
+  const entries = [
+    {isLetter:true,geometry:{size:16},face:four},
+    {isLetter:true,geometry:{size:16},face:{height:16}},
+    {isLetter:false,geometry:{size:4},face:{fittingSize:2}},
+    {isLetter:true,auxiliary:true,geometry:{size:4},face:{fittingSize:2}}
+  ];
+  assert.equal(api.resolveSharedLetterSize(entries),8);
+  assert.equal(api.keyFaceGroupPlacement(16,24,[ink[0],ink[1]],8).height,8);
+  assert.equal(api.resolveSharedLetterSize([{...entries[0],face:wide},...entries.slice(1)]),null);
+  assert.equal(api.resolveSharedLetterSize([{...entries[0],face:null},...entries.slice(1)]),null);
 });
