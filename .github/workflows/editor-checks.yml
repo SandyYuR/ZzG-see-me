@@ -42,6 +42,7 @@ jobs:
           python tests/workspace-browser.py
           python tests/alignment-browser.py
           python tests/theme-browser.py
+          python tests/popup-browser.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:

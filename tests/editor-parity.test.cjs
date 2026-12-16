@@ -18,11 +18,11 @@ test('文本编辑标题栏按键框开关透明或使用barColor，内容区始
   }
 });
 
-test('弹出定义往返保留禁用数组、空白、空文字与特殊映射名，拒绝结构错误', () => {
+test('弹出定义往返保留禁用数组、空格文字与特殊映射名，拒绝原生不支持的空键和空文字', () => {
   const { api } = loadApp();
-  const source = JSON.parse('{"q":[]," ":[" ",""],"__proto__":["safe"]}');
+  const source = JSON.parse('{"q":[],"space":[" "],"__proto__":["safe"]}');
   assert.deepEqual(plain(api.normalizePopupEntries(source)), source);
-  for (const invalid of [[], null, { q: [1] }, { q: 'bad' }]) {
+  for (const invalid of [[], null, { q: [1] }, { q: 'bad' }, { ' ': ['x'] }, { q: [''] }]) {
     assert.throws(() => api.normalizePopupEntries(invalid));
   }
 });

@@ -4133,3 +4133,22 @@ html.site-light .sym-entry.selected {
 .macro-direction-action { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
 .macro-direction-action output { flex: 1 1 4rem; min-width: 0; overflow-wrap: anywhere; }
 .macro-direction-action button, .row-swipe-menu { flex: none; }
+
+/* PopupProfiles: selectors and state actions stay usable on a phone. */
+.popup-profile-toolbar { gap: 8px; align-items: end; }
+.popup-profile-toolbar label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.popup-profile-toolbar select { max-width: min(240px, 70vw); }
+.popup-entry-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.popup-entry-actions button { min-height: 36px; padding: 6px 9px; }
+.popup-entry-row { grid-template-columns: minmax(48px, auto) minmax(0, 1fr) 32px auto; }
+.kb-tb-btn, .kb-tb-circle { position: relative; flex-shrink: 0; }
+.kb-tb-folder-badge { position: absolute; right: 1px; bottom: 0; font-size: 11px; line-height: 1; }
+[data-kb-tb-folder] { cursor: pointer; }
+#preview-toolbar-folder-dialog { width: min(480px, calc(100vw - 24px)); box-sizing: border-box; }
+#preview-toolbar-folder-content { border-radius: 12px; overflow: hidden; }
+@media (max-width: 600px) {
+  .popup-profile-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .popup-profile-toolbar label:last-child { grid-column: 1 / -1; }
+  .popup-entry-row { grid-template-columns: 48px minmax(0, 1fr) 32px; }
+  .popup-entry-actions { grid-column: 2 / -1; justify-content: flex-end; }
+}

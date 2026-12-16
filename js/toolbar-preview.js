@@ -276,10 +276,29 @@
 
   /* 中间那排：图标按钮固定 44dp 方框；文字图标按内容撑开（ToolButton 的
      image / textView 两支），激活态另加 accentKeyBackgroundColor(0x3f) + 8dp 圆角。 */
+  TB.visibleButtons = function (buttons, password) {
+    var seen = new Set();
+    var allowed = function (id) { return ["toolbar_toggle", "hide_keyboard", "more", "input_method_options"].indexOf(id) < 0 && !(password && id === "voice_input"); };
+    return buttons.flatMap(function (button) {
+      if (!allowed(button.id) || seen.has(button.id)) return [];
+      seen.add(button.id);
+      if (!Array.isArray(button.members) || !button.members.length) return [button];
+      var members = button.members.filter(function (member) {
+        if (member.members && member.members.length || member.id === button.id || !allowed(member.id) || seen.has(member.id)) return false;
+        seen.add(member.id); return true;
+      });
+      return members.length ? [Object.assign({}, button, { members: members, tapFirst: !!button.tapFirst && members[0] === button.members[0] })] : [];
+    });
+  };
+  function cover(button) { return button.members && button.members.length ? button.members[0] : button; }
+  function folderBadge(button) { return button.members && button.members.length ? '<span class="kb-tb-folder-badge" aria-hidden="true">▾</span>' : ''; }
+  function folderAttributes(button) {
+    return button.members && button.members.length ? ' data-kb-tb-folder="' + esc(button.id) + '" aria-label="' + esc(button.label + '：' + button.members.map(function(b) { return b.label || b.id; }).join('、')) + '"' : '';
+  }
   function mainButtonHtml(button, ctx) {
     var m = ctx.metrics;
-    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(button) : null);
-    var active = ctx.activeIds.indexOf(button.id) >= 0;
+    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(cover(button)) : null);
+    var active = ctx.activeIds.indexOf(cover(button).id) >= 0;
     var fg = active && (!icon || icon.kind !== 'text') ? ctx.colors.active : ctx.colors.icon;
     var title = button.label + ' · ' + iconHint(icon) + (active ? ' · 已激活' : '');
     var style;
@@ -296,14 +315,14 @@
       style = 'width:' + m.footprint + 'px;height:' + m.height + 'px;border-radius:' + m.corner + 'px;' +
         'font-size:' + m.label + 'px;';
     }
-    return '<button type="button" class="kb-tb-btn" data-kb-tb-btn="' + esc(button.id) + '" tabindex="-1"' +
-      ' title="' + esc(title) + '" style="' + style + '">' + inner + '</button>';
+    return '<button type="button" class="kb-tb-btn" data-kb-tb-btn="' + esc(button.id) + '"' + folderAttributes(button) + ' tabindex="-1"' +
+      ' title="' + esc(title) + '" style="' + style + '">' + inner + folderBadge(button) + '</button>';
   }
 
   /* 行首/行尾系统按钮与中间按钮使用相同的 44dp footprint。 */
   function edgeButtonHtml(button, ctx) {
     var m = ctx.metrics;
-    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(button) : null);
+    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(cover(button)) : null);
     var inner = iconInner(icon, m.icon, ctx.colors.icon) ||
       '<span class="kb-tb-label" style="font-size:' + m.label + 'px;color:' + esc(ctx.colors.icon) + '">' +
       esc(button.label) + '</span>';
@@ -321,8 +340,8 @@
   function statusCellHtml(button, ctx) {
     var m = ctx.metrics;
     var s = TB.STATUS_ENTRY;
-    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(button) : null);
-    var active = ctx.activeIds.indexOf(button.id) >= 0;
+    var icon = normalizeIcon(ctx.iconFor ? ctx.iconFor(cover(button)) : null);
+    var active = ctx.activeIds.indexOf(cover(button).id) >= 0;
     var fg = active ? ctx.colors.statusActiveFg : ctx.colors.statusFg;
     var circleBg = active ? ctx.colors.statusActiveBg : ctx.colors.statusCircle;
     var circle = Math.max(16, Math.round(s.circleDp * m.pxPerDp));
@@ -331,14 +350,14 @@
     var inner = iconInner(icon, iconSize, fg) ||
       '<span class="kb-tb-label" style="font-size:' + iconSize + 'px;color:' + esc(fg) + '">' +
       esc(firstChar(button.label)) + '</span>';
-    return '<div class="kb-tb-cell" data-kb-tb-btn="' + esc(button.id) + '" title="' +
+    return '<div class="kb-tb-cell" data-kb-tb-btn="' + esc(button.id) + '"' + folderAttributes(button) + ' title="' +
       esc(button.label + ' · ' + iconHint(icon) + (active ? ' · 已激活' : '') + (button.fixed ? ' · App 内固定存在' : '')) +
       '" style="height:' + Math.max(40, Math.round(s.heightDp * m.pxPerDp)) + 'px;">' +
       '<span class="kb-tb-circle" style="width:' + circle + 'px;height:' + circle + 'px;margin-top:' +
       Math.max(0, Math.round(s.circleTopDp * m.pxPerDp)) + 'px;background:' + esc(circleBg) + ';">' + inner + '</span>' +
       '<span class="kb-tb-celllabel" style="font-size:' + labelSize + 'px;margin-top:' +
       Math.max(0, Math.round(s.labelGapDp * m.pxPerDp)) + 'px;color:' + esc(ctx.colors.statusLabel) + ';">' +
-      esc(button.label) + '</span></div>';
+      esc(button.label) + folderBadge(button) + '</span></div>';
   }
 
   /* 无图标、无自定义文字时，App 取标签首字符当文字图标（StatusAreaEntryUi.getFirstCharacter）。 */
@@ -385,15 +404,16 @@
     if (!o.show) return '';
     var m = metrics(o.pxPerDp, o.heightPx);
     var ctx = buildCtx(o, m);
-    var buttons = (Array.isArray(o.buttons) ? o.buttons : TB.KAWAII_BUTTONS).filter(function (button) { return button.id !== 'more'; });
+    var buttons = TB.visibleButtons(Array.isArray(o.buttons) ? o.buttons : TB.KAWAII_BUTTONS, !!o.password).filter(function (button) { return button.id !== 'more'; });
     var barBg = o.keyBorder ? 'transparent' : esc(ctx.colors.bar);
+    var positioned = Number.isInteger(o.position) && o.position >= 0 && o.position <= 100;
+    var groupStyle = positioned ? 'flex:0 0 auto;justify-content:flex-start;gap:' + m.gap + 'px;' : 'flex:1 1 auto;justify-content:space-around;gap:' + m.gap + 'px;';
     var row = '<div class="kb-tb-row" style="display:flex;align-items:center;justify-content:space-between;' +
       'gap:' + m.gap + 'px;height:' + m.height + 'px;padding:0 ' + m.margin + 'px;box-sizing:border-box;">' +
       edgeButtonHtml(o.toggleButton || TB.SYSTEM_BUTTONS.toggle, ctx) +
-      '<div class="kb-tb-group" style="display:flex;align-items:center;justify-content:space-around;gap:' +
-      m.gap + 'px;flex:1 1 auto;min-width:0;height:100%;">' +
+      '<div class="kb-tb-available" style="display:flex;flex:1 1 auto;min-width:0;overflow:auto;height:100%"><div class="kb-tb-position-spacer" style="flex:' + (positioned ? o.position : 0) + ';"></div><div class="kb-tb-group" style="display:flex;align-items:center;' + groupStyle + 'min-width:0;height:100%;">' +
       buttons.map(function (b) { return mainButtonHtml(b, ctx); }).join('') +
-      '</div>' +
+      '</div><div style="flex:' + (positioned ? 100 - o.position : 0) + ';"></div></div>' +
       edgeButtonHtml(o.hideButton || TB.SYSTEM_BUTTONS.hide, ctx) +
       '</div>';
     TB.lastMetrics = m;
@@ -408,7 +428,7 @@
     var m = metrics(o.pxPerDp, o.heightPx);
     var ctx = buildCtx(o, m);
     var seen = new Set();
-    var statusButtons = (Array.isArray(o.statusButtons) ? o.statusButtons : TB.STATUS_BUTTONS).filter(function (button) {
+    var statusButtons = TB.visibleButtons(Array.isArray(o.statusButtons) ? o.statusButtons : TB.STATUS_BUTTONS, !!o.password).filter(function (button) {
       if (button.id === 'input_method_options' || seen.has(button.id)) return false;
       seen.add(button.id); return true;
     }).concat([TB.STATUS_BUTTONS[TB.STATUS_BUTTONS.length - 1]]);
@@ -420,6 +440,12 @@
       m.corner + 'px;background:' + bg + ';">' + cells + '</div>';
   };
 
+  TB.renderFolder = function (button, opts) {
+    var o = opts || {}; var m = metrics(o.pxPerDp, o.heightPx); var ctx = buildCtx(o, m);
+    var bg = o.keyBorder ? 'transparent' : esc(ctx.colors.statusBg || ctx.colors.bar);
+    return '<div class="kb-tb-folder-members" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:' + m.gap + 'px;padding:' + m.margin + 'px;box-sizing:border-box;border-radius:' + m.corner + 'px;background:' + bg + ';">' +
+      (button.members || []).map(function(b) { return statusCellHtml(b, ctx); }).join("") + "</div>";
+  };
   TB.metricsFor = metrics;
   root.F5aToolbarPreview = TB;
 })(typeof window !== 'undefined' ? window : globalThis);

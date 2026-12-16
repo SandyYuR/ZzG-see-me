@@ -16,10 +16,12 @@
 
 「状态」可载入 `ButtonsLayout.json` 检查真实工具栏按钮、ASCII／浮动／单手／语音状态；它只改变预览。纵向辅助栏可调整可见音节数量（3–9，默认 6.5）和固定末键，导出使用原生的一维辅助键数组。符号面板新增天鹅风格、左右滑动切组与表情／颜文字搜索，搜索读取当前目录及关键词；不会把已删除的条目重新加回结果。
 
+Popup 配置支持旧版平铺映射和多配置／多方案文件，可分别编辑普通与 Shift 候选；缺省状态按原生规则回退，`null` 与空数组保留显式禁用和空映射。候选对象、definitions、未知字段及宏命令结构会随文件、撤销和浏览器草稿保留。普通按键可选择长按 Popup 引用；工具栏文件夹可展开预览成员，但不会执行成员动作。
+
 手机接口仍有版本边界：新版主题从完整资源包读取，避免简略接口遗漏字段；当前手机接口不能直接接收双模集合包，需导出后从手机主题页导入。图标接口暂不支持新倍率和禁用分类，网页会阻止有损保存，并提示改用文件。浏览器预览不执行 Rime 或 Android 宏动作。
 
 运行 `node --test tests/*.test.cjs` 时，默认读取同级 `Zhongzhou-Goose` 仓库的内置资源。自定义 checkout 可将 `FXR_ROOT` 指向输入法仓库根目录；也可沿用 `FXR_ASSETS` 指定 `app/src/main/assets/bundled`。CI 对照输入法的 `Zhongzhou-Goose` 分支。
 
 输入法更新内置预设后，在编辑器根目录运行 `node tests/gen-presets.cjs`，同步 `data/` 中的 JSON 和 `js/` 中的内嵌副本，再运行 `node tests/gen-presets.cjs --verify` 检查两份数据是否都与输入法一致。若内嵌脚本有变动，同时更新 `index.html` 中对应脚本的 `?v=` 缓存版本。
 
-浏览器回归使用现有 Playwright 环境，分别运行 `python tests/workspace-browser.py`、`python tests/alignment-browser.py`、`python tests/theme-browser.py`。设置 `CHROMIUM_PATH` 可复用本机 Chromium／Edge，`F5A_SHOTS` 指定截图目录；主题测试可用 `JSZIP_PATH` 指向已缓存的同版 JSZip，否则读取网站现有固定版本并校验摘要。对齐基准及验证边界见[本轮记录](refactor-notes/2026-12-08-main-alignment.md)。
+浏览器回归使用现有 Playwright 环境，运行 `python tests/workspace-browser.py`、`python tests/alignment-browser.py`、`python tests/theme-browser.py` 和 `python tests/popup-browser.py`。设置 `CHROMIUM_PATH` 可复用本机 Chromium／Edge，`F5A_SHOTS` 指定截图目录；主题测试可用 `JSZIP_PATH` 指向已缓存的同版 JSZip，否则读取网站现有固定版本并校验摘要。当前布局对齐基准及验证边界见[本轮记录](refactor-notes/2026-12-16-layout-alignment.md)。

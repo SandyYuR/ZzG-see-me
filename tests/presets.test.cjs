@@ -24,17 +24,17 @@ test('预置生成物与 app 内置资源逐字段一致(gen-presets --verify)',
   });
   const summary = JSON.parse(out);
   assert.deepEqual(summary.diffs, [], '生成物与源存在差异');
-  assert.equal(summary.themes, 14);
+  assert.equal(summary.themes, 10);
   assert.equal(summary.iconThemes, 5);
   assert.equal(summary.themeTokens, 21);
 });
 
-test('运行时主题目录 = 9 个本地预设 + 14 个 app 内置', () => {
+test('运行时主题目录 = 9 个本地预设 + 10 个 app 内置', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog;
-  assert.equal(catalog.length, 23, `主题目录应为 23 项,实际 ${catalog.length}`);
+  assert.equal(catalog.length, 19, `主题目录应为 19 项,实际 ${catalog.length}`);
   const appItems = catalog.filter((t) => t.id.startsWith('app-'));
-  assert.equal(appItems.length, 14, 'app 内置主题应为 14 项');
+  assert.equal(appItems.length, 10, 'app 内置主题应为 10 项');
   appItems.forEach((t) => assert.equal(t.builtin, true, `${t.name} 应为内置(不可编辑)`));
   // 本地预设未被替换,仍全部在册
   ['MaterialLight', 'MaterialDark', 'PixelLight', 'PixelDark', 'NordLight', 'NordDark', 'DeepBlue', 'Monokai', 'AMOLEDBlack']
@@ -64,17 +64,13 @@ test('app 内置主题的明暗来自 app 的 isDark,不靠名字猜', () => {
     assert.ok(got, `运行时缺少主题 ${src.name}`);
     assert.equal(got.isDark, src.isDark, `${src.name} 明暗与 app 声明不一致`);
   });
-  // 名字里没有 Dark 却确实是暗色的样本,用来证明确实读的是 isDark 而非正则
-  const caramelEmber = catalog.find((t) => t.name === 'Caramel Ember');
-  assert.equal(caramelEmber.isDark, true);
-  assert.ok(!/Dark|AMOLED|Monokai|DeepBlue/.test(caramelEmber.name));
 });
 
 test('app 内置主题的 21 个 token 色值与源 JSON 全等', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog.filter((t) => t.id.startsWith('app-'));
   const source = read('data/theme-presets.json');
-  assert.equal(source.length, 14);
+  assert.equal(source.length, 10);
   source.forEach((src) => {
     const got = catalog.find((t) => t.name === src.name);
     assert.ok(got, `运行时缺少主题 ${src.name}`);

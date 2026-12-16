@@ -701,6 +701,8 @@
     layout: deepClone(defaultLayout),
     initialLayout: deepClone(defaultLayout),
     popupEntries: {},
+    popupEditorSchema: "default",
+    popupEditorShifted: false,
     initialPopupEntries: {},
     initialThemeCatalogSignature: "",
     initialThemeAppSyncSignature: "",
@@ -2286,18 +2288,82 @@
   }
 
   function normalizePopupEntries(raw) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("弹出字符必须是字符到字符串数组的映射");
-    const out = {};
-    Object.entries(raw).forEach(([rawKey, rawValues]) => {
-      const key = rawKey;
-      if (!Array.isArray(rawValues)) throw new Error(`映射 ${key} 的值必须是数组`);
-      if (rawValues.some((item) => typeof item !== "string")) throw new Error(`映射 ${key} 的候选必须是字符串`);
-      // PopupComponent 以原文查找；空数组可覆盖内置长按候选，空白也是合法文字。
-      Object.defineProperty(out, key, { value: rawValues.slice(), enumerable: true, configurable: true });
-    });
-    return Object.fromEntries(
-      Object.entries(out).sort(([a], [b]) => a.localeCompare(b))
-    );
+    const api = window.F5aPopupProfiles;
+    if (!api) throw new Error("弹出字符 profile 模块未加载");
+    return api.normalize(raw);
+  }
+
+  function popupEditorContext() {
+    const api = window.F5aPopupProfiles;
+    const document = normalizePopupEntries(state.popupEntries);
+    const profile = api.selectedProfile(document);
+    const profiles = api.profileNames(document);
+    const selectedProfile = profiles.includes(profile) ? profile : profiles[0] || "default";
+    const schemas = api.schemaNames(document, selectedProfile);
+    const selectedSchema = schemas.includes(state.popupEditorSchema) ? state.popupEditorSchema : schemas.includes("default") ? "default" : schemas[0] || "default";
+    state.popupEditorSchema = selectedSchema;
+    return { api, document, profile: selectedProfile, schema: selectedSchema, shifted: state.popupEditorShifted === true };
+  }
+
+  function popupVisibleEntries() {
+    const context = popupEditorContext();
+    return context.api.entries(context.document, context.schema, context.shifted, context.profile);
+  }
+
+  function replacePopupVisibleEntries(entries) {
+    const context = popupEditorContext();
+    state.popupEntries = normalizePopupEntries(context.api.replaceEntries(
+      context.document, context.schema, context.shifted, entries, context.profile
+    ));
+  }
+
+  function popupCandidateLabel(candidate) {
+    if (typeof candidate === "string") return candidate;
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) return "无效候选";
+    if (typeof candidate.text === "string") return candidate.text;
+    if (typeof candidate.ref === "string") return `引用：${candidate.ref}`;
+    if (typeof candidate.macro === "string") return `宏：${candidate.macro}`;
+    if (Array.isArray(candidate.macro)) return `宏动作（${candidate.macro.length} 步）`;
+    if (Array.isArray(candidate.actions)) return `动作（${candidate.actions.length} 项）`;
+    if (candidate.action != null) return `动作：${String(candidate.action)}`;
+    return candidate.type ? `${candidate.type} 候选` : "动作候选";
+  }
+
+  function parsePopupCandidateInput(raw, existing) {
+    const value = raw.trim();
+    if (!raw.length) throw new Error("候选字符不能为空");
+    if (existing && typeof existing === "object") {
+      const parsed = JSON.parse(value);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("候选对象必须是 JSON 对象");
+      return parsed;
+    }
+    if (value.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(value);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+      } catch (_) {}
+    }
+    return raw;
+  }
+
+  function renderPopupProfileControls() {
+    const context = popupEditorContext();
+    const profileSelect = el("popup-profile-select");
+    const schemaSelect = el("popup-schema-select");
+    const stateSelect = el("popup-state-select");
+    if (profileSelect) {
+      profileSelect.innerHTML = context.api.profileNames(context.document).map((name) => `<option value="${escapeAttr(name)}">${escapeHtml(name)}</option>`).join("");
+      profileSelect.value = context.profile;
+    }
+    if (schemaSelect) {
+      schemaSelect.innerHTML = context.api.schemaNames(context.document, context.profile).map((name) => `<option value="${escapeAttr(name)}">${escapeHtml(name)}</option>`).join("");
+      schemaSelect.value = context.schema;
+    }
+    if (stateSelect) stateSelect.value = context.shifted ? "shifted" : "normal";
+    const deleteProfile = el("popup-profile-delete");
+    const deleteSchema = el("popup-schema-delete");
+    if (deleteProfile) deleteProfile.disabled = !context.document.profiles || Object.keys(context.document.profiles).length <= 1;
+    if (deleteSchema) deleteSchema.disabled = context.api.schemaNames(context.document, context.profile).length <= 1;
   }
 
   function serializePopupEntries() {
@@ -2306,6 +2372,9 @@
 
   function stringifyPopupEntriesForEditor(entries) {
     const normalized = normalizePopupEntries(entries);
+    if (Object.prototype.hasOwnProperty.call(normalized, "profiles") || Object.prototype.hasOwnProperty.call(normalized, "schemas") || Object.values(normalized).some((value) => !Array.isArray(value))) {
+      return JSON.stringify(normalized, null, 2);
+    }
     const list = Object.entries(normalized);
     if (!list.length) return "{}";
     const lines = ["{"];
@@ -2356,14 +2425,15 @@
       scheduleHistoryCommit();
       renderPopupEditor();
       updatePopupQrUi();
-      setStatus("popup-json-status", `JSON 合法，已实时应用（${Object.keys(parsed).length} 条映射）`, "ok");
+      setStatus("popup-json-status", "JSON 合法，已实时应用；profile、schema 与候选对象均保留", "ok");
     } catch (e) {
       setStatus("popup-json-status", `JSON 无效：${e.message}`, "err");
     }
   }
 
   function movePopupCandidate(key, fromIndex, toIndex) {
-    const values = state.popupEntries[key];
+    const visible = popupVisibleEntries();
+    const values = visible[key];
     if (!Array.isArray(values)) return false;
     if (fromIndex === toIndex) return false;
     if (fromIndex < 0 || fromIndex >= values.length) return false;
@@ -2375,7 +2445,7 @@
     if (insertIndex < 0) insertIndex = 0;
     if (insertIndex > values.length) insertIndex = values.length;
     values.splice(insertIndex, 0, moved);
-    state.popupEntries = normalizePopupEntries(state.popupEntries);
+    replacePopupVisibleEntries(visible);
     return true;
   }
 
@@ -2384,7 +2454,7 @@
     if (!drag || drag.key !== key) return false;
     const moved = movePopupCandidate(key, drag.index, toIndex);
     if (!moved) return false;
-    let nextIndex = Math.max(0, Math.min(toIndex, state.popupEntries[key]?.length ?? 0));
+    let nextIndex = Math.max(0, Math.min(toIndex, popupVisibleEntries()[key]?.length ?? 0));
     if (drag.index < nextIndex) nextIndex -= 1;
     state.popupCandidateDrag = { key, index: Math.max(0, nextIndex) };
     state.popupCandidateDragMoved = true;
@@ -2444,20 +2514,28 @@
   function renderPopupEditor() {
     const root = el("popup-entry-list");
     if (!root) return;
-    const entries = Object.entries(serializePopupEntries());
+    renderPopupProfileControls();
+    const context = popupEditorContext();
+    const entries = Object.entries(popupVisibleEntries());
     if (!entries.length) {
-      root.innerHTML = `<div class="status">暂无弹出字符映射，点击“新增映射”开始编辑</div>`;
+      root.innerHTML = `<div class="status">暂无弹出字符映射；此方案和状态将按手机规则继承。点击“新增映射”可覆盖；空候选表示禁用。</div>`;
       return;
     }
     root.innerHTML = "";
     entries.forEach(([key, values]) => {
+      const stateValue = context.api.getTable(context.document, context.schema, context.profile)?.[key];
+      const explicitNull = stateValue && typeof stateValue === "object" && !Array.isArray(stateValue) && stateValue[context.shifted ? "shifted" : "normal"] === null;
       const row = document.createElement("div");
-      row.className = "popup-entry-row";
+      row.className = "popup-entry-row" + (explicitNull ? " popup-entry-disabled" : "");
       row.innerHTML = `
         <button type="button" class="popup-entry-key" data-action="rename">${escapeHtml(key)}</button>
         <div class="popup-entry-values"></div>
         <button type="button" class="popup-chip popup-chip-add popup-entry-add" data-action="add-candidate">+</button>
-        <button type="button" class="popup-entry-delete" data-action="delete">🗑</button>
+        <div class="popup-entry-actions">
+          <button type="button" data-action="inherit" title="移除当前状态，按手机回退顺序继承">继承</button>
+          <button type="button" data-action="disable" title="保留空数组，禁用此状态的弹出菜单">禁用</button>
+          <button type="button" class="popup-entry-delete" data-action="delete" title="删除本方案下该键的普通与 Shift 映射">🗑</button>
+        </div>
       `;
       const valuesWrap = row.querySelector(".popup-entry-values");
       valuesWrap.dataset.popupKey = key;
@@ -2472,19 +2550,24 @@
         if (state.popupCandidateDrag?.key === key && state.popupCandidateDrag?.index === index) {
           chip.classList.add("dragging");
         }
-        chip.textContent = value;
-        chip.title = "点击编辑，右键删除";
+        chip.textContent = popupCandidateLabel(value);
+        chip.title = typeof value === "string" ? "点击编辑文字，右键删除" : "点击编辑候选 JSON，右键删除";
+        if (typeof value !== "string") chip.classList.add("popup-chip-object");
         chip.draggable = true;
         const openPopupCandidateEditor = () => {
-          const next = prompt(`编辑「${key}」的候选字符`, value);
+          const initial = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+          const next = prompt(`编辑「${key}」候选（对象请填写 JSON）`, initial);
           if (next == null) return;
-          const normalized = next.trim();
-          if (!normalized) return;
-          state.popupEntries[key][index] = normalized;
-          state.popupEntries = normalizePopupEntries(state.popupEntries);
-          renderPopupEditor();
-          syncPopupJsonFromState();
-          setStatus("popup-editor-status", `已更新 ${key} 的候选字符`, "ok");
+          try {
+            const visible = popupVisibleEntries();
+            visible[key][index] = parsePopupCandidateInput(next, value);
+            replacePopupVisibleEntries(visible);
+            renderPopupEditor();
+            syncPopupJsonFromState();
+            setStatus("popup-editor-status", `已更新 ${key} 的候选`, "ok");
+          } catch (error) {
+            setStatus("popup-editor-status", `候选无效：${error.message}`, "err");
+          }
         };
         chip.addEventListener("click", (ev) => {
           if (state.popupConsumeNextNativeClick) {
@@ -2498,10 +2581,10 @@
         });
         chip.addEventListener("contextmenu", (ev) => {
           ev.preventDefault();
-          if (!confirm(`删除候选字符「${value}」？`)) return;
-          state.popupEntries[key].splice(index, 1);
-          if (!state.popupEntries[key].length) delete state.popupEntries[key];
-          state.popupEntries = normalizePopupEntries(state.popupEntries);
+          if (!confirm(`删除「${popupCandidateLabel(value)}」候选？`)) return;
+          const visible = popupVisibleEntries();
+          visible[key].splice(index, 1);
+          replacePopupVisibleEntries(visible);
           renderPopupEditor();
           syncPopupJsonFromState();
           setStatus("popup-editor-status", `已删除 ${key} 的候选字符`, "ok");
@@ -2585,21 +2668,24 @@
       });
       const addChip = row.querySelector('[data-action="add-candidate"]');
       addChip.addEventListener("click", () => {
-        const next = prompt(`添加「${key}」的候选字符`);
+        const next = prompt(`添加「${key}」的候选；普通文本直接输入，对象请粘贴 JSON`);
         if (next == null) return;
-        const normalized = next.trim();
-        if (!normalized) return;
-        state.popupEntries[key].push(normalized);
-        state.popupEntries = normalizePopupEntries(state.popupEntries);
-        renderPopupEditor();
-        syncPopupJsonFromState();
-        setStatus("popup-editor-status", `已添加 ${key} 的候选字符`, "ok");
+        try {
+          const visible = popupVisibleEntries();
+          visible[key].push(parsePopupCandidateInput(next));
+          replacePopupVisibleEntries(visible);
+          renderPopupEditor();
+          syncPopupJsonFromState();
+          setStatus("popup-editor-status", `已添加 ${key} 的候选`, "ok");
+        } catch (error) {
+          setStatus("popup-editor-status", `候选无效：${error.message}`, "err");
+        }
       });
       addChip.addEventListener("dragover", (ev) => {
         const drag = state.popupCandidateDrag;
         if (!drag || drag.key !== key) return;
         ev.preventDefault();
-        previewMovePopupCandidate(key, state.popupEntries[key]?.length ?? 0);
+        previewMovePopupCandidate(key, popupVisibleEntries()[key]?.length ?? 0);
       });
       addChip.addEventListener("drop", (ev) => {
         const drag = state.popupCandidateDrag;
@@ -2611,56 +2697,103 @@
         if (next == null) return;
         const normalized = next.trim();
         if (!normalized || normalized === key) return;
-        if (Object.prototype.hasOwnProperty.call(state.popupEntries, normalized)) {
+        const context = popupEditorContext();
+        const table = context.api.getTable(context.document, context.schema, context.profile) || {};
+        if (Object.prototype.hasOwnProperty.call(table, normalized)) {
           setStatus("popup-editor-status", `键名已存在：${normalized}`, "err");
           return;
         }
-        const copy = state.popupEntries[key].slice();
-        delete state.popupEntries[key];
-        state.popupEntries[normalized] = copy;
-        state.popupEntries = normalizePopupEntries(state.popupEntries);
+        state.popupEntries = normalizePopupEntries(context.api.renameKey(context.document, context.schema, key, normalized, context.profile));
         renderPopupEditor();
         syncPopupJsonFromState();
         setStatus("popup-editor-status", `已重命名映射：${key} → ${normalized}`, "ok");
       });
       row.querySelector('[data-action="delete"]').addEventListener("click", () => {
         if (!confirm(`删除映射「${key}」？`)) return;
-        delete state.popupEntries[key];
-        state.popupEntries = normalizePopupEntries(state.popupEntries);
+        const context = popupEditorContext();
+        state.popupEntries = normalizePopupEntries(context.api.removeKey(context.document, context.schema, key, context.profile));
         renderPopupEditor();
         syncPopupJsonFromState();
         setStatus("popup-editor-status", `已删除映射：${key}`, "ok");
       });
+      for (const action of ["inherit", "disable"]) {
+        row.querySelector(`[data-action="${action}"]`).addEventListener("click", () => {
+          const visible = popupVisibleEntries();
+          if (action === "inherit") delete visible[key]; else visible[key] = [];
+          replacePopupVisibleEntries(visible);
+          renderPopupEditor(); syncPopupJsonFromState();
+          setStatus("popup-editor-status", `${key}：当前状态已${action === "inherit" ? "恢复继承" : "禁用"}`, "ok");
+        });
+      }
       root.appendChild(row);
     });
     syncPopupJsonHeight();
   }
 
   function initPopupTab() {
+    document.addEventListener("click", event => {
+      const target = event.target.closest?.("[data-kb-tb-folder]"); if (!target) return;
+      const id = target.dataset.kbTbFolder;
+      const TB = window.F5aToolbarPreview;
+      const button = TB.visibleButtons(toolbarPreviewButtons() || []).concat(TB.visibleButtons(toolbarPreviewStatusButtons() || TB.STATUS_BUTTONS)).find(button => button.id === id);
+      if (!button?.members?.length) return;
+      el("preview-toolbar-folder-title").textContent = button.label;
+      el("preview-toolbar-folder-note").textContent = (button.tapFirst ? "手机点击执行首个成员，长按展开文件夹。" : "手机点击展开文件夹。") + "这里仅预览成员，不执行动作。";
+      const content = el("preview-toolbar-folder-content");
+      const borderEnabled = !!state.themeAppSync.borderEnabled;
+      content.style.backgroundColor = resolvePreviewSurfaceColor();
+      content.innerHTML = TB.renderFolder(button, { keyBorder: borderEnabled, pxPerDp: previewToolbarPxPerDp(resolvePreviewMetrics()), colors: resolveToolbarPreviewColors(), iconFor: toolbarPreviewIconFor, activeIds: resolveToolbarPreviewState().activeIds });
+      const dialog = el("preview-toolbar-folder-dialog");
+      dialog.showModal();
+      dialog.querySelector("form").onsubmit = () => dialog.close();
+    });
+    el("layout-key-popup-key").addEventListener("change", setPopupKeyFromControl);
+    const changeContext = (edit, message, persist = true) => {
+      try {
+        abortPopupPointerDrag(); state.popupCandidateDrag = null;
+        const context = popupEditorContext();
+        const updated = edit(context);
+        if (updated) state.popupEntries = normalizePopupEntries(updated);
+        renderPopupEditor();
+        if (persist) syncPopupJsonFromState();
+        setStatus("popup-editor-status", message, "ok");
+      } catch (error) { setStatus("popup-editor-status", error.message, "err"); }
+    };
+    el("popup-profile-select").addEventListener("change", event => changeContext(
+      c => c.api.selectProfile(c.document, event.target.value), "已切换活动弹出配置"));
+    el("popup-schema-select").addEventListener("change", event => changeContext(() => {
+      state.popupEditorSchema = event.target.value;
+    }, "已切换编辑方案；保存保留全部方案", false));
+    el("popup-state-select").addEventListener("change", event => changeContext(() => {
+      state.popupEditorShifted = event.target.value === "shifted";
+    }, "已切换编辑状态；另一状态保持原样", false));
+    el("popup-profile-add").addEventListener("click", () => {
+      const name = prompt("输入新配置名称"); if (name == null) return;
+      changeContext(c => c.api.addProfile(c.document, name), "已新增并选中配置");
+    });
+    el("popup-profile-delete").addEventListener("click", () => {
+      const c = popupEditorContext(); if (!confirm(`删除整个弹出配置「${c.profile}」？`)) return;
+      changeContext(c => c.api.removeProfile(c.document, c.profile), "已删除配置");
+    });
+    el("popup-schema-add").addEventListener("click", () => {
+      const name = prompt("输入方案 ID（需与手机上的方案 ID 一致）"); if (name == null) return;
+      changeContext(c => { const result = c.api.addSchema(c.document, name, c.profile); state.popupEditorSchema = name.trim(); return result; }, "已新增方案；缺省状态继承 default");
+    });
+    el("popup-schema-delete").addEventListener("click", () => {
+      const c = popupEditorContext(); if (!confirm(`删除方案「${c.schema}」的全部映射？`)) return;
+      changeContext(c => c.api.removeSchema(c.document, c.schema, c.profile), "已删除方案映射");
+    });
     el("popup-add-mapping").addEventListener("click", () => {
-      const key = prompt("输入映射键名（例如 a）");
-      if (key == null) return;
-      const normalizedKey = key.trim();
-      if (!normalizedKey) {
-        setStatus("popup-editor-status", "映射键名不能为空", "err");
-        return;
+      const key = prompt("输入映射键名（例如 a）"); if (key == null) return;
+      const name = key.trim();
+      const current = popupVisibleEntries();
+      if (!name || Object.prototype.hasOwnProperty.call(current, name)) {
+        setStatus("popup-editor-status", "映射键名不能为空或重复", "err"); return;
       }
-      if (Object.prototype.hasOwnProperty.call(state.popupEntries, normalizedKey)) {
-        setStatus("popup-editor-status", `键名已存在：${normalizedKey}`, "err");
-        return;
-      }
-      const firstValue = prompt(`输入「${normalizedKey}」的首个候选字符`);
-      if (firstValue == null) return;
-      const normalizedValue = firstValue.trim();
-      if (!normalizedValue) {
-        setStatus("popup-editor-status", "候选字符不能为空", "err");
-        return;
-      }
-      state.popupEntries[normalizedKey] = [normalizedValue];
-      state.popupEntries = normalizePopupEntries(state.popupEntries);
-      renderPopupEditor();
-      syncPopupJsonFromState();
-      setStatus("popup-editor-status", `已新增映射：${normalizedKey}`, "ok");
+      const first = prompt(`输入「${name}」首个候选，对象可粘贴 JSON；留空禁用此状态`);
+      if (first == null) return;
+      changeContext(c => c.api.replaceEntries(c.document, c.schema, c.shifted,
+        { ...current, [name]: first.length ? [parsePopupCandidateInput(first)] : [] }, c.profile), "已新增当前状态映射");
     });
     el("popup-export-json").addEventListener("click", () => {
       downloadFile("PopupPreset.json", `${prettyJson(serializePopupEntries())}\n`);
@@ -4130,7 +4263,7 @@
       delete key.swipeUp;
       delete key.swipeDown;
     }
-    if (!c.hasLongPressAction) delete key.longPress;
+    if (!c.hasLongPressAction && !(c.hasPopupReference && popupKeyReference(key.longPress))) delete key.longPress;
     if (!c.hasNumpadSym) delete key.sym;
     if (c.hasNumpadSym) {
       // 与 app 一致：sym 规范化为键名（如 KP_2）；label 缺省时由 sym 反推显示字符
@@ -7247,6 +7380,7 @@
       hasDirectionalSwipeActions: directionalTypes.has(type),
       hasSpaceSwipeAction: type === "SpaceKey",
       hasLongPressAction: type === "MacroKey" || type === "StickyModifierKey",
+      hasPopupReference: type !== "PlaceholderKey",
       // NumPadKey：数字符号下拉（label + sym）；LayoutSwitchKey：切换目标下拉（subLabel）
       hasNumpadSym: type === "NumPadKey",
       hasSwitchTarget: type === "LayoutSwitchKey"
@@ -7293,6 +7427,7 @@
       .join("");
     targetSel.value = switchTargetsForDialog.some((o) => o.value === currentSubLabel)
       ? currentSubLabel : "";
+    populatePopupKeyOptions(key);
     const splitAfterBox = el("layout-key-split-after");
     if (splitAfterBox) splitAfterBox.checked = key.splitAfter === true;
     const transparentBox = el("layout-key-transparent");
@@ -7331,6 +7466,8 @@
     if (rowHeightInput) rowHeightInput.disabled = inComposeEdit;
     const splitAfterRow = el("layout-key-split-after-row");
     if (splitAfterRow) splitAfterRow.hidden = inComposeEdit || inAuxBarEdit;
+    const popupRow = el("layout-key-popup-row");
+    if (popupRow) popupRow.hidden = !c.hasPopupReference;
     const transparentRow = el("layout-key-transparent-row");
     if (transparentRow) transparentRow.hidden = type !== "PlaceholderKey";
     const displayBtn = el("layout-key-open-display-text");
@@ -7372,7 +7509,7 @@
       delete keyDialogState.draft.swipeUp;
       delete keyDialogState.draft.swipeDown;
     }
-    if (!c.hasLongPressAction && keyDialogState.draft) delete keyDialogState.draft.longPress;
+    if (!c.hasLongPressAction && keyDialogState.draft && !(c.hasPopupReference && popupKeyReference(keyDialogState.draft.longPress))) delete keyDialogState.draft.longPress;
     if (inComposeEdit && keyDialogState.draft) {
       delete keyDialogState.draft.weight;
       delete keyDialogState.draft.rowHeightPercent;
@@ -7460,6 +7597,10 @@
       macroParts.push(`swipe${key.swipe ? "✓" : "×"}`);
     }
     if (c.hasLongPressAction) macroParts.push(`longPress${key.longPress ? "✓" : "×"}`);
+    const popupHint = el("layout-key-popup-hint");
+    if (popupHint) popupHint.textContent = popupKeyReference(key.longPress)
+      ? `长按打开：${popupKeyReference(key.longPress)}。引用随布局保存，候选在“弹出字符”页编辑。`
+      : "选用弹出配置中的映射；手机根据当前方案与 Shift 状态解析。";
     setStatus("layout-key-macro-summary", `事件：${macroParts.length ? macroParts.join(" / ") : "当前类型不适用"}`, "");
     const colorFields = availableColorFieldsForType(type);
     const colorSet = colorFields.filter((f) => key[f.customKey] != null || key[f.monetKey] != null).length;
@@ -7560,6 +7701,31 @@
     const iconSlot = iconSlotInput ? iconSlotInput.value.trim() : "";
     if (iconSlot) key.iconSlot = iconSlot;
     else delete key.iconSlot;
+  }
+
+  function popupKeyReference(action) {
+    return action && typeof action === "object" && !Array.isArray(action) &&
+      Object.keys(action).length === 1 && typeof action.popupKey === "string" && action.popupKey.trim() ? action.popupKey : "";
+  }
+  function populatePopupKeyOptions(key) {
+    const select = el("layout-key-popup-key"); if (!select) return;
+    const current = popupKeyReference(key.longPress);
+    let names = [];
+    try { names = window.F5aPopupProfiles.keyNames(normalizePopupEntries(state.popupEntries)); } catch (_) {}
+    if (current && !names.includes(current)) names.push(current);
+    select.innerHTML = `<option value="">默认长按行为</option>` +
+      (!current && key.longPress ? `<option value="__keep_macro__">保留现有长按动作</option>` : "") +
+      names.map(name => `<option value="${escapeAttr(name)}">${escapeHtml(name)}</option>`).join("");
+    select.value = current || (key.longPress ? "__keep_macro__" : "");
+  }
+  function setPopupKeyFromControl() {
+    const key = keyDialogState.draft; if (!key) return;
+    const value = el("layout-key-popup-key").value;
+    if (value === "__keep_macro__") return;
+    if (value) key.longPress = { popupKey: value };
+    else delete key.longPress;
+    delete key.longPressLabel;
+    refreshKeyDialogSummaries();
   }
 
   function populateKeyIconSlotOptions() {
@@ -7811,7 +7977,7 @@
     setStatus("layout-key-macro-swipe-summary", formatMacroStepsSummary(readMacroStepsFromAction(key.swipe)), "");
     setStatus("layout-key-macro-swipe-up-summary", formatMacroStepsSummary(readMacroStepsFromAction(key.swipeUp)), "");
     setStatus("layout-key-macro-swipe-down-summary", formatMacroStepsSummary(readMacroStepsFromAction(key.swipeDown)), "");
-    setStatus("layout-key-macro-long-press-summary", formatMacroStepsSummary(readMacroStepsFromAction(key.longPress)), "");
+    setStatus("layout-key-macro-long-press-summary", popupKeyReference(key.longPress) ? `弹出菜单：${popupKeyReference(key.longPress)}（在主表单选择）` : formatMacroStepsSummary(readMacroStepsFromAction(key.longPress)), "");
     // 方向性宏与旧单槽不并列显示：有方向宏时旧 swipe 行隐藏，只读提示迁移；
     // 无方向宏时旧行显示并标注兼容态。SpaceKey 只用旧单槽。
     const c = keyTypeCapabilities(key.type || "AlphabetKey");
@@ -7851,50 +8017,39 @@
       // 一旦配了任一方向宏，就清掉旧 swipe，避免运行时从另一方向漏出来。
       if (key.swipeUp != null || key.swipeDown != null) delete key.swipe;
     }
-    if (!c.hasLongPressAction) delete key.longPress;
+    if (!c.hasLongPressAction && !(c.hasPopupReference && popupKeyReference(key.longPress))) delete key.longPress;
     keyDialogState.draft = key;
     refreshKeyDialogSummaries();
     el("layout-key-macro-dialog").close();
   }
 
   function readMacroStepsFromAction(action) {
-    if (!action || typeof action !== "object" || Array.isArray(action)) return [];
-    const steps = Array.isArray(action.macro) ? action.macro : [];
+    if (!action || typeof action !== "object" || Array.isArray(action) || popupKeyReference(action)) return [];
+    const steps = Array.isArray(action.macro) ? action.macro : Array.isArray(action.actions) ? action.actions : action.type ? [action] : [];
     return steps.map(parseMacroStep).filter(Boolean);
   }
 
   function parseMacroStep(step) {
     if (!step || typeof step !== "object" || Array.isArray(step)) return null;
     const type = typeof step.type === "string" ? step.type : "tap";
-    if (type === "layer") {
-      return {
-        type,
-        keys: [{ keyType: "fcitx", code: normalizeLayerMode(step.mode) }],
-        text: String(step.target || "")
-      };
-    }
-    if (type === "text") {
-      return { type, keys: [], text: String(step.text || "") };
-    }
-    if (type === "edit") {
-      return { type, keys: [{ keyType: "fcitx", code: String(step.action || "copy") }], text: "" };
-    }
+    const source = deepClone(step);
+    if (type === "layer") return { type, keys: [{ keyType: "fcitx", code: normalizeLayerMode(step.mode) }], text: String(step.target || ""), source };
+    if (type === "text") return { type, keys: [], text: String(step.text || ""), source };
+    if (type === "edit") return { type, keys: [{ keyType: "fcitx", code: String(step.action || "copy") }], text: "", source };
     if (type === "app") {
-      return { type, keys: [{ keyType: "fcitx", code: String(step.id || "theme") }], text: "" };
+      let resolved;
+      try { resolved = window.F5aPopupProfiles.appCommand(step); } catch (_) { resolved = { type: "app", code: String(step.id || step.command || "") }; }
+      return { type: resolved.type, keys: [{ keyType: "fcitx", code: resolved.code }], text: "", source };
     }
     if (type === "shortcut") {
       const keys = [];
       const modifiers = Array.isArray(step.modifiers) ? step.modifiers : step.modifier ? [step.modifier] : [];
-      modifiers.forEach((k) => {
-        const parsed = parseMacroKey(k);
-        if (parsed) keys.push({ ...parsed, role: "modifier" });
-      });
-      const key = parseMacroKey(step.key);
-      if (key) keys.push({ ...key, role: "target" });
-      return { type, keys, text: "" };
+      modifiers.forEach(k => { const parsed = parseMacroKey(k); if (parsed) keys.push({ ...parsed, role: "modifier" }); });
+      const key = parseMacroKey(step.key); if (key) keys.push({ ...key, role: "target" });
+      return { type, keys, text: "", source };
     }
     const keys = Array.isArray(step.keys) ? step.keys.map(parseMacroKey).filter(Boolean) : [];
-    return { type, keys, text: String(step.text || "") };
+    return { type, keys, text: String(step.text || ""), source };
   }
 
   function parseMacroKey(v) {
@@ -8309,7 +8464,7 @@
       : evName === "swipeUp" ? "swipeUp"
       : evName === "swipeDown" ? "swipeDown"
       : evName === "swipe" ? "swipe" : "longPress";
-    if (action) key[actionKey] = action;
+    if (action) key[actionKey] = { ...(key[actionKey] && !popupKeyReference(key[actionKey]) ? key[actionKey] : {}), ...action };
     else delete key[actionKey];
     // 新旧宏不并存：方向宏任一存在即清旧 swipe（与 app putDirectionalSwipeFields 一致）
     if (fromGroup) {
@@ -8328,7 +8483,7 @@
         const rawAction = String(step.keys?.[0]?.code || "").trim().toLowerCase();
         const action = rawAction === "select_all" ? "selectAll" : rawAction === "selectall" ? "selectAll" : rawAction;
         return {
-          type,
+          ...step, type,
           keys: [{ keyType: "fcitx", code: action }],
           text: ""
         };
@@ -8336,24 +8491,24 @@
       if (type === "app") {
         const action = String(step.keys?.[0]?.code || "").trim();
         return {
-          type,
+          ...step, type,
           keys: [{ keyType: "fcitx", code: action }],
           text: ""
         };
       }
       if (type === "layer") {
         return {
-          type,
+          ...step, type,
           keys: [{ keyType: "fcitx", code: normalizeLayerMode(step.keys?.[0]?.code) }],
           text: String(step.text || "")
         };
       }
       if (type === "text") {
-        return { type, keys: [], text: String(step.text || "") };
+        return { ...step, type, keys: [], text: String(step.text || "") };
       }
       const keys = (Array.isArray(step.keys) ? step.keys : []).map((k) => ({ ...k, keyType: k.keyType === "android" ? "android" : "fcitx", code: String(k?.code || "").trim() }));
       const text = String(step.text || "");
-      return { type, keys, text };
+      return { ...step, type, keys, text };
     });
   }
 
@@ -8437,19 +8592,32 @@
   function buildMacroActionFromSteps(steps) {
     const mapped = steps.map((step) => {
       const type = step.type;
-      if (type === "text") return { type: "text", text: step.text || "" };
-      if (type === "edit") return { type: "edit", action: step.keys?.[0]?.code || "copy" };
-      if (type === "app") return { type: "app", id: step.keys?.[0]?.code || "theme" };
-      if (type === "layer") return { type: "layer", mode: normalizeLayerMode(step.keys?.[0]?.code), target: step.text || "" };
+      const source = step.source || {};
+      if (source.type) {
+        const original = normalizeMacroStepsForSave([parseMacroStep(source)])[0];
+        const signature = (value) => JSON.stringify([value.type, value.keys || [], value.text || ""]);
+        if (signature(original) === signature(step) && (type !== "shortcut" || Array.isArray(source.modifiers))) return deepClone(source);
+      }
+      const known = new Set(["type", "keys", "text", "action", "id", "command", "container", "mode", "target", "key", "modifier", "modifiers"]);
+      const extra = Object.fromEntries(Object.entries(source).filter(([key]) => !known.has(key)));
+      if (type === "text") return { ...extra, type: "text", text: step.text || "" };
+      if (type === "edit") return { ...extra, type: "edit", action: step.keys?.[0]?.code || "copy" };
+      if (type === "app") return { ...extra, type: "app", id: step.keys?.[0]?.code || source.id || "theme" };
+      if (type === "layer") return { ...extra, type: "layer", mode: normalizeLayerMode(step.keys?.[0]?.code), target: step.text || "" };
       if (type === "shortcut") {
         const keys = step.keys || [];
-        const modifiers = keys.filter(macroIsModifier).map(serializeMacroKey);
+        const sourceModifiers = Array.isArray(source.modifiers) ? source.modifiers : source.modifier ? [source.modifier] : [];
+        const serializeWithMetadata = (key, original) => {
+          const { fcitx, android, ...metadata } = original || {};
+          return { ...metadata, ...serializeMacroKey(key) };
+        };
+        const modifiers = keys.filter(macroIsModifier).map((key, index) => serializeWithMetadata(key, sourceModifiers[index]));
         const nonModifier = keys.find((k) => !macroIsModifier(k));
         if (!modifiers.length || !nonModifier) return null;
-        return { type: "shortcut", modifiers, key: serializeMacroKey(nonModifier) };
+        return { ...extra, type: "shortcut", modifiers, key: serializeWithMetadata(nonModifier, source.key) };
       }
       const keys = (step.keys || []).map(serializeMacroKey);
-      return keys.length ? { type, keys } : null;
+      return keys.length ? { ...extra, type, keys } : null;
     }).filter(Boolean);
     return mapped.length ? { macro: mapped } : null;
   }
@@ -14037,16 +14205,22 @@
     const TB = window.F5aToolbarPreview;
     const known = (TB?.ALL_BUTTONS || []).concat(Object.values(TB?.SYSTEM_BUTTONS || {})).find(button => button.id === config?.id);
     const base = known || fallback || { id: config.id, slot: "toolbar." + config.id, label: config.id };
-    return { ...base, ...config, label: config.label || base.label };
+    const button = { ...base, ...config, label: config.label || base.label };
+    if (Array.isArray(config.members)) button.members = config.members.map(member => toolbarPreviewButton(member));
+    return button;
   }
 
   function setToolbarPreviewLayout(raw) {
     if (!raw || typeof raw !== "object" || !Array.isArray(raw.kawaiiBarButtons) || !Array.isArray(raw.statusAreaButtons)) {
       throw new Error("按钮配置必须包含 kawaiiBarButtons 和 statusAreaButtons 数组");
     }
-    const buttons = raw.kawaiiBarButtons.concat(raw.statusAreaButtons, [raw.toolbarToggleButton, raw.hideKeyboardButton].filter(value => value != null));
+    if (raw.kawaiiBarPosition != null && (!Number.isInteger(raw.kawaiiBarPosition) || raw.kawaiiBarPosition < 0 || raw.kawaiiBarPosition > 100)) throw new Error("工具栏位置必须是 0 到 100 的整数或 null");
+    const flatten = buttons => buttons.flatMap(button => [button, ...(Array.isArray(button?.members) ? flatten(button.members) : [])]);
+    const buttons = flatten(raw.kawaiiBarButtons.concat(raw.statusAreaButtons, [raw.toolbarToggleButton, raw.hideKeyboardButton].filter(value => value != null)));
     for (const button of buttons) {
       if (!button || typeof button !== "object" || typeof button.id !== "string" || !button.id.trim()) throw new Error("按钮必须有非空 id");
+      if (button.members != null && !Array.isArray(button.members)) throw new Error("文件夹 members 必须是数组");
+      if (button.tapFirst != null && typeof button.tapFirst !== "boolean") throw new Error("tapFirst 必须是布尔值");
       for (const field of ["icon", "iconAscii", "label", "text"]) {
         if (button[field] != null && typeof button[field] !== "string") throw new Error("按钮 " + button.id + " 的 " + field + " 必须是文字");
       }
@@ -14091,7 +14265,8 @@
       iconFor: toolbarPreviewIconFor,
       buttons: toolbarPreviewButtons(),
       toggleButton: toolbarPreviewEdgeButton("toggle"), hideButton: toolbarPreviewEdgeButton("hide"),
-      activeIds: resolveToolbarPreviewState().activeIds
+      activeIds: resolveToolbarPreviewState().activeIds,
+      position: state.previewButtonsLayout?.kawaiiBarPosition
     });
     return html ? `<div class="kb-tb-host">${html}</div>` : "";
   }
