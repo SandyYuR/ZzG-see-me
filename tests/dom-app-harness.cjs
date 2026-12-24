@@ -262,7 +262,7 @@ function loadApp(opts = {}) {
     /* syncRippleTheme 是 renderThemeEditor 内部的 const 箭头函数（app.js:2417），
      * 不是顶层 function，不能在 hook 里赋值——严格模式下给未声明变量赋值会抛
      * ReferenceError。它内部只做 rippleInput 的 readOnly/value 同步，无需 hook。 */
-    window.testApi = {
+    window.testApi = { bindIconThemeMetadataUi, prepareKeyFaceBatch,
       state,
       symbolPanel: window.F5aSymbolPanel,
       renderThemeEditor, renderThemeList, renderPopupEditor,

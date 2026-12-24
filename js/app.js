@@ -582,7 +582,9 @@
   const iconThemeToolbarSlots = [
     "toolbar.undo", "toolbar.redo", "toolbar.cursor_move",
     "toolbar.floating_toggle", "toolbar.floating_toggle_active", "toolbar.split_keyboard", "toolbar.split_keyboard_active", "toolbar.clipboard",
-    "toolbar.ai_assistant", "toolbar.js_tools", "toolbar.js_app.youdao_translate", "toolbar.js_app.bilibili_translate",
+    "toolbar.ai_assistant", "toolbar.text_processing", "toolbar.js_tools",
+    "toolbar.js_app.youdao_translate", "toolbar.js_app.bilibili_translate",
+    "toolbar.js_app.zdic_lookup", "toolbar.js_app.baidu_baike", "toolbar.js_app.today",
     "toolbar.voice_input", "toolbar.voice_input_active", "toolbar.more",
     "toolbar.language_switch", "toolbar.language_switch_ascii",
     "toolbar.theme", "toolbar.theme_toggle", "toolbar.random_theme", "toolbar.icon_theme",
@@ -1085,6 +1087,25 @@
     return fallbackColor;
   }
 
+  // A fixed editing-grid fill can be much lighter (or darker) than the selected theme.
+  // Only adjust inherited ink on an opaque tile. Never rewrite the layout or a chosen foreground.
+  function editingGridInk(key, background, foreground) {
+    if (key?.column == null || key.textColor != null || key.textColorMonet?.trim?.() ||
+        (key.backgroundColor == null && !key.backgroundColorMonet) ||
+        (background >>> 24) !== 255 || (foreground >>> 24) !== 255) return foreground;
+    const luminance = color => {
+      const channel = shift => {
+        const v = ((color >>> shift) & 255) / 255;
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+    };
+    const bg = luminance(background) + 0.05;
+    const fg = luminance(foreground) + 0.05;
+    if (Math.max(bg, fg) / Math.min(bg, fg) >= 4.5) return foreground;
+    return bg / 0.05 >= 1.05 / bg ? -16777216 : -1;
+  }
+
   function resolvePreviewColorsForKey(key) {
     const borderEnabled = state.themeAppSync?.borderEnabled ?? PREVIEW_KEY_BORDER_ENABLED;
     const gboardStyle = !!state.themeAppSync?.gboardStyle;
@@ -1098,7 +1119,7 @@
     const textToken = isSpace ? "spaceKeyTextColor" : isBackspace ? "backspaceKeyTextColor" : isAccent ? "accentKeyTextColor" : isAlt ? "altKeyTextColor" : "keyTextColor";
     const altToken = isBackspace ? "backspaceKeyTextColor" : isSpace ? (currentThemeEntry()?.colors?.spaceKeyTextColor != null ? "spaceKeyTextColor" : "keyAltTextColor") : isAccent ? "accentKeyTextColor" : isAlt ? "altKeyTextColor" : "keyAltTextColor";
     const iconToken = isSpace ? "spaceKeyIconColor" : isBackspace ? "backspaceKeyIconColor" : isAccent ? "accentKeyIconColor" : isAlt ? "altKeyIconColor" : "keyIconColor";
-    const iconCss = argbToCss(resolveKeyColorValue(key, "textColor", "textColorMonet", resolveThemeTokenColor(iconToken)));
+    const iconColor = resolveKeyColorValue(key, "textColor", "textColorMonet", resolveThemeTokenColor(iconToken));
     if (!borderEnabled) {
       const backgroundColor = isSpace
         ? resolveThemeTokenColor("spaceBarColor")
@@ -1115,7 +1136,7 @@
       const altTextColor = resolveKeyColorValue(key, "altTextColor", "altTextColorMonet", fallbackAltText);
       return {
         backgroundCss: argbToCss(backgroundColor),
-        iconCss,
+        iconCss: argbToCss(iconColor),
         textCss: argbToCss(isReturn ? resolveThemeTokenColor("accentKeyTextColor") : textColor),
         altTextCss: argbToCss(altTextColor),
         borderCss: argbToCss(backgroundColor)
@@ -1138,8 +1159,8 @@
       : backgroundColor;
     return {
       backgroundCss: argbToCss(backgroundColor),
-      iconCss,
-      textCss: argbToCss(textColor),
+      iconCss: argbToCss(editingGridInk(key, backgroundColor, iconColor)),
+      textCss: argbToCss(editingGridInk(key, backgroundColor, textColor)),
       altTextCss: argbToCss(altTextColor),
       borderCss: argbToCss(borderColor)
     };
@@ -3719,10 +3740,14 @@
     return format(0, v).join("\n");
   }
 
-  function setStatus(id, text, mode) {
-    const node = el(id);
-    if (!node) return;
-    node.classList.remove("ok", "err");
+ function setStatus(id, text, mode) {
+   const node = el(id);
+   if (!node) return;
+    if (typeof node.hasAttribute === "function" && !node.hasAttribute("aria-live")) {
+      node.setAttribute("role", "status");
+      node.setAttribute("aria-live", "polite");
+    }
+   node.classList.remove("ok", "err");
     if (mode === "ok") node.classList.add("ok");
     if (mode === "err") node.classList.add("err");
     node.textContent = text || "";
@@ -4367,12 +4392,34 @@
     return [];
   }
 
+  // pin_last_key 沿用旧字段名；纵向 T9 从不借用普通 keys。
+  const AUX_T9_SYMBOLS = ["，", "。", "？", "！", "、", "；", "：", "……", "——", "“”", "（）"];
+  const AUX_T9_COLORS = ["background", "text", "shadow"];
+  const auxObject = (value) => value && typeof value === "object" && !Array.isArray(value);
+  const auxColorInt = (value) => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
+
+  function isAuxBarT9(config) {
+    return config?.pinLastKey === true && (config.position === "left" || config.position === "right");
+  }
+
+  function auxT9Symbols(t9) {
+    return Array.isArray(t9?.symbols)
+      ? t9.symbols.filter(s => typeof s === "string").map(s => s.trim()).filter(Boolean)
+      : AUX_T9_SYMBOLS;
+  }
+
+  function auxBarPreviewKeys(config, keys) {
+    if (!isAuxBarT9(config)) return keys;
+    return Array.isArray(config.t9?.keys) ? config.t9.keys.filter(auxObject) : [];
+  }
+
   function normalizeAuxBarMeta(auxBar) {
     if (!auxBar || typeof auxBar !== "object" || Array.isArray(auxBar)) return null;
     const position = AUX_BAR_POSITIONS.includes(auxBar.position) ? auxBar.position : null;
     const keys = normalizeAuxBarKeys(auxBar);
-    if (!position && !keys.length) return null;
+    if (!position && !keys.length && !auxObject(auxBar.t9)) return null;
     const out = {};
+    if (auxObject(auxBar.t9)) out.t9 = deepClone(auxBar.t9);
     if (position) {
       out.position = position;
       if (position === "above_preedit") {
@@ -4407,7 +4454,9 @@
       position: normalized.position,
       sizePercent: normalized.size_percent,
       tabVisibleCount: normalizeAuxBarTabVisibleCount(normalized.tab_visible_count),
-      pinLastKey: normalized.pin_last_key === true
+      pinLastKey: normalized.pin_last_key === true,
+      ...(normalized.t9 && { t9: normalized.t9 }),
+      ...(getMetaContainer(base, submode)?.candidate_filter_mode === "stroke" && { filterMode: "stroke" })
     } : null;
   }
 
@@ -4432,6 +4481,7 @@
       size_percent: config.position === "above_preedit" ? 0 : config.sizePercent,
       tab_visible_count: config.tabVisibleCount ?? auxBar.tab_visible_count,
       pin_last_key: config.pinLastKey ?? auxBar.pin_last_key,
+      t9: config.t9,
       keys: keepKeys
     }) || { position: config.position };
     delete auxBar.position;
@@ -5183,7 +5233,12 @@
     const unit = scale / density;
     const size = Math.max(8, Math.floor(Math.min(Math.round(24 * density), Math.round(keyHeight / unit * 0.68)) / 8) * 8);
     if (size * size > keyFacePixelLimit) return null;
-    return { size, available: Math.floor(width / unit + 1e-7), unit };
+    const geometry = { size, available: Math.floor(width / unit + 1e-7), unit };
+    if (iconPreviewPercent > 100) {
+      const gap = Math.max(0, Number(state.themeAppSync?.keyVGap) || 0) * scale;
+      geometry.availableHeight = Math.max(0, keyHeight - 2 * gap) / unit;
+    }
+    return geometry;
   }
 
   function keyFaceDensity() {
@@ -5242,15 +5297,30 @@
     return Math.min(...limits, ...letters.filter(entry => entry.face).map(entry => entry.geometry.size));
   }
 
-  async function prepareKeyFaceBatch(entries) {
+  async function prepareKeyFaceBatch(entries, prepareFace = prepareKeyFace) {
+    const requested = iconPreviewPercent / 100;
     const prepared = await Promise.all(entries.map(async entry => ({ ...entry,
-      face: await prepareKeyFace(entry.kind, entry.sources, entry.geometry, entry.color, entry.wide, null, entry.iconScale, entry.isLetter)
+      face: await prepareFace(entry.kind, entry.sources, entry.geometry, entry.color, entry.wide, null, entry.iconScale, entry.isLetter)
     })));
     const sharedSize = resolveSharedLetterSize(prepared);
     if (sharedSize !== null) await Promise.all(prepared.map(async entry => {
-      if (entry.isLetter && !entry.auxiliary) entry.face = await prepareKeyFace(entry.kind, entry.sources, entry.geometry,
+      if (entry.isLetter && !entry.auxiliary) entry.face = await prepareFace(entry.kind, entry.sources, entry.geometry,
         entry.color, entry.wide, sharedSize, entry.iconScale, true);
     }));
+    if (requested === 1) return prepared;
+    let letterScale = requested;
+    for (const entry of prepared) {
+      const { face, geometry } = entry;
+      if (!face) continue;
+      const drawScale = iconPreviewDrawScale(face.width, face.height, geometry.available,
+        geometry.availableHeight ?? Infinity, requested);
+      entry.face = { ...face, drawScale };
+      if (entry.isLetter && !entry.auxiliary) letterScale = Math.min(letterScale, drawScale);
+    }
+    // 窄共键约束主区全部字母，辅助栏和数字键单独适配。
+    for (const entry of prepared) {
+      if (entry.face && entry.isLetter && !entry.auxiliary) entry.face.drawScale = letterScale;
+    }
     return prepared;
   }
 
@@ -5369,6 +5439,7 @@
         art.height = face.height;
         art.style.width = (face.width * geometry.unit) + "px";
         art.style.height = (face.height * geometry.unit) + "px";
+        art.style.scale = face.drawScale && face.drawScale !== 1 ? String(face.drawScale) : "";
         paintKeyFace(art.getContext("2d"), face, 0, 0, 1);
       }
       art.hidden = !face;
@@ -5722,6 +5793,74 @@
     return result;
   }
 
+  const editingGridFields = ["column", "columnSpan", "rowSpan"];
+  // Supported key types in TextEditingLayoutLoader (no placeholders or sticky modifiers).
+  const editingGridKeyTypes = new Set([
+    "AlphabetKey", "CapsKey", "LayoutSwitchKey", "CommaKey", "LanguageKey", "SpaceKey",
+    "SymbolKey", "ReturnKey", "BackspaceKey", "NumPadKey", "MiniSpaceKey", "MacroKey"
+  ]);
+
+  // Any grid field opts the entire entry into the editing panel's coordinate model.
+  // null denotes ordinary rows; an error must not silently fall back to weighted rows.
+  function resolveEditingGrid(rows) {
+    if (!rows.some(row => Array.isArray(row) && row.some(key => key && typeof key === "object" &&
+        editingGridFields.some(field => Object.hasOwn(key, field))))) return null;
+    const rowCount = rows.length;
+    if (!rows.every(Array.isArray)) return { error: "编辑网格的每行都必须是按键数组" };
+    if (rowCount > 32) return { error: "编辑网格最多支持 32 行" };
+    if (rows.reduce((count, row) => count + row.length, 0) > 512) return { error: "编辑网格最多支持 512 个按键" };
+    const occupied = Array.from({ length: rowCount }, () => new Uint8Array(128));
+    const cells = [];
+    let columnCount = 0;
+    const number = (raw, fallback) => {
+      if (raw == null) return fallback;
+      if (typeof raw === "number") return raw;
+      return typeof raw === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim()) ? Number(raw) : NaN;
+    };
+    for (const [rowIndex, row] of rows.entries()) {
+      for (const [keyIndex, key] of row.entries()) {
+        const fail = reason => ({ error: `编辑网格第 ${rowIndex + 1} 行、第 ${keyIndex + 1} 键：${reason}` });
+        const type = key?.type ?? (key?.ref === "rime.KP_Enter" ? "ReturnKey" : null);
+        if (!editingGridKeyTypes.has(type)) return fail("键型不受文本编辑面板支持");
+        if (type === "MacroKey" && (!key.tap || typeof key.tap !== "object" || Array.isArray(key.tap))) {
+          return fail("宏按键需要 tap 动作对象");
+        }
+        const column = number(key.column, NaN);
+        const columnSpan = number(key.columnSpan, 1);
+        const rowSpan = number(key.rowSpan, 1);
+        if (!Number.isInteger(column) || column < 0 || column > 127) return fail("column 必填，须为 0–127 的整数");
+        if (!Number.isInteger(columnSpan) || columnSpan < 1 || column + columnSpan > 128) {
+          return fail("columnSpan 须为正整数，column + columnSpan 不得超过 128");
+        }
+        if (!Number.isInteger(rowSpan) || rowSpan < 1 || rowIndex + rowSpan > rowCount) {
+          return fail("rowSpan 须为正整数，且不能超出声明的总行数");
+        }
+        for (let y = rowIndex; y < rowIndex + rowSpan; y++) {
+          for (let x = column; x < column + columnSpan; x++) {
+            if (occupied[y][x]) return fail(`与其他按键重叠（第 ${y + 1} 行，column ${x}）`);
+            occupied[y][x] = 1;
+          }
+        }
+        columnCount = Math.max(columnCount, column + columnSpan);
+        cells.push({ key, rowIndex, keyIndex, column, columnSpan, rowSpan });
+      }
+    }
+    return { rowCount, columnCount, cells };
+  }
+
+  function resolveKeyboardPreviewSource() {
+    const sourceRows = getRows();
+    if (state.selectedBase === TEXT_EDITOR_LAYOUT_NAME) return { sourceRows, grid: null, split: false, previewingVariant: false };
+    const grid = resolveEditingGrid(sourceRows);
+    if (grid || !state.previewSplit || state.editingSplit) {
+      return { sourceRows, grid, split: !grid && !!state.previewSplit, previewingVariant: false };
+    }
+    const variant = getVariantRows(state.selectedBase, state.selectedSubmode);
+    if (!variant) return { sourceRows, grid: null, split: true, previewingVariant: false };
+    const variantGrid = resolveEditingGrid(variant);
+    return { sourceRows: variant, grid: variantGrid, split: !variantGrid, previewingVariant: true };
+  }
+
   let previewThemeSurfaceGeneration = 0;
 
   function schedulePreviewThemeSurfaces(root, rows = [], auxKeys = [], scale = 1) {
@@ -5741,6 +5880,56 @@
     });
   }
 
+  function renderLayoutPreviewKeySlot(sourceKey, rowIndex, keyIndex, slotStyle, keyHeight, previewScale, punctPos, cfg) {
+    const { key, appearanceKey } = resolvePreviewKey(sourceKey);
+    const previewColors = resolvePreviewColorsForKey(appearanceKey);
+    const isActionKey = appearanceKey.type === 'ReturnKey' || appearanceKey.type === 'LayoutSwitchKey' || appearanceKey.type === 'LayerSwitchKey';
+    const altLayout = resolvePreviewAltTextLayout(key, punctPos, keyHeight, previewScale, appearanceKey);
+    const punctPlacement = altLayout.mode;
+    const keyExtraClasses = [
+      cfg.borderEnabled ? '' : 'no-border',
+      cfg.borderEnabled && !cfg.borderOutline ? 'border-shadow' : '',
+      cfg.borderEnabled && cfg.borderOutline ? 'border-outline' : '',
+      (cfg.borderEnabled
+        ? (cfg.gboardStyle && isActionKey)
+        : (appearanceKey.type === 'ReturnKey' || (cfg.gboardStyle && (appearanceKey.type === 'LayoutSwitchKey' || appearanceKey.type === 'LayerSwitchKey'))))
+        ? 'gboard-pill'
+        : '',
+      punctPlacement === 'bottom' ? 'punct-bottom' : punctPlacement === 'top-center' ? 'punct-top-center' : '',
+      altLayout.moveMain ? 'preview-alt-moves-main' : ''
+    ].filter(Boolean).join(' ');
+    const borderWidth = cfg.borderEnabled ? (cfg.borderOutline ? previewScale : 0) : 0;
+    const keyStyle = `--preview-main-size:${previewMainFontMaxForKey(appearanceKey)};--preview-main-bottom-inset:${altLayout.mainBottomInset}px;--preview-label-safe-h:${altLayout.safeH}px;--preview-key-bg:${previewColors.backgroundCss};color:${previewColors.textCss};--preview-icon-color:${previewColors.iconCss};border-color:${previewColors.borderCss};--preview-key-shadow:${previewColors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
+    const alt = keySwipeHintHtml(key, altLayout, previewColors);
+    let badges = "";
+    if (state.previewShowHints !== false) {
+      if (key.longPress) badges += `<span class="key-badge key-badge-lp" title="长按事件"></span>`;
+      if (key.tap) badges += `<span class="key-badge key-badge-macro" title="含点击宏"></span>`;
+      if (key.swipeUp || key.swipeDown) badges += `<span class="key-badge key-badge-swipe" title="含上下划动"></span>`;
+      else if (key.swipe) badges += `<span class="key-badge key-badge-swipe-legacy" title="含划动（旧单槽）"></span>`;
+    }
+    if (badges) badges = `<span class="layout-key-badges" aria-hidden="true">${badges}</span>`;
+    const originalIndex = sourceKey.__workspaceIndex ?? (typeof sourceKey.__dupOf === "number" ? sourceKey.__dupOf : keyIndex);
+    const previewEditTitle = `${keyTypeLabel(sourceKey.type)}${state.previewComposing ? "（合成中预览）" : ""}。点击按键可直接编辑`;
+    // PlaceholderKey 始终只承担布局占位，不在预览中绘制成独立按键；
+    // transparent 仅影响编辑器/导出语义，不能改变预览的空白占位外观。
+    const isGhostPlaceholder = sourceKey.type === "PlaceholderKey";
+    const dupAttr = typeof sourceKey.__dupOf === "number" ? ` data-preview-dup="1"` : "";
+    return isGhostPlaceholder
+      ? `<div class="layout-key-slot" style="${slotStyle}"><div class="layout-key placeholder-key-ghost" data-preview-row="${rowIndex}" data-preview-key="${originalIndex}"${dupAttr} tabindex="0" role="button" title="${escapeAttr(previewEditTitle)}"></div></div>`
+      : `<div class="layout-key-slot" style="${slotStyle}"><div class="layout-key ${previewVariantClass(appearanceKey)} ${keyExtraClasses}" style="${escapeAttr(keyStyle)}" data-preview-row="${rowIndex}" data-preview-key="${originalIndex}"${dupAttr} tabindex="0" role="button" title="${escapeAttr(previewEditTitle)}"><span class="layout-key-blur-mask"></span><span class="layout-key-blur-tint"></span><span class="layout-key-main">${previewKeyFaceHtml(key)}</span>${alt}${badges}</div></div>`;
+  }
+
+  function renderEditingGridHtml(grid, height, keyVGap, scale, punctPos, cfg) {
+    const gridStyle = `display:grid;grid-template-columns:repeat(${grid.columnCount},minmax(0,1fr));grid-template-rows:repeat(${grid.rowCount},minmax(0,1fr));height:${height}px;width:min(100%,var(--preview-keyboard-max-width,576px));margin:0 auto;padding:0 var(--preview-side-padding,0px)`;
+    const keysHtml = grid.cells.map(({ key, rowIndex, keyIndex, column, columnSpan, rowSpan }) => {
+      const keyHeight = effectivePreviewKeyHeight(height * rowSpan / grid.rowCount, keyVGap);
+      const slotStyle = `grid-column:${column + 1}/span ${columnSpan};grid-row:${rowIndex + 1}/span ${rowSpan};align-items:center;--key-height:${keyHeight}px`;
+      return renderLayoutPreviewKeySlot(key, rowIndex, keyIndex, slotStyle, keyHeight, scale, punctPos, cfg);
+    }).join("");
+    return `<div class="layout-editing-grid" style="${gridStyle}">${keysHtml}</div>`;
+  }
+
   function renderLayoutPreview() {
     previewThemeSurfaceGeneration++;
     window.F5aThemePreviewBindings?.reset();
@@ -5748,27 +5937,36 @@
     const root = el("layout-preview");
     window.F5aPreviewRipple?.reset(root);
     const textEditor = state.selectedBase === TEXT_EDITOR_LAYOUT_NAME;
+    const source = textEditor || state.activeTab === "tab-symbols" ? null : resolveKeyboardPreviewSource();
+    const rows = source ? (layoutWorkspace?.previewRows(source.sourceRows) || source.sourceRows) : [];
+    const grid = source && (rows === source.sourceRows ? source.grid : resolveEditingGrid(rows));
+    const previewSplit = !grid && !!source?.split;
     root.style.width = "";
     root.classList.toggle("layout-preview-text-editor", textEditor);
-    root.classList.toggle("layout-preview-split", !textEditor && !!state.previewSplit);
-    syncPreviewToolbarUi();
+    root.classList.toggle("layout-preview-editing-grid", !!grid);
+    root.classList.toggle("layout-preview-split", previewSplit);
+    syncPreviewToolbarUi(!!grid);
     if (state.activeTab === "tab-symbols") { renderSymbolPanelPreview(root); return; }
     root.classList.remove("layout-preview-symbol");
     leaveSymbolPanelPreview();
     if (textEditor) { renderTextEditorPreview(root); return; }
-    const previewSplit = !!state.previewSplit;
-    let rows = previewSplit && !state.editingSplit
-      ? (getVariantRows(state.selectedBase, state.selectedSubmode)
-        || getRowsDockedRows(state.selectedBase, state.selectedSubmode))
-      : getRows();
-    rows = layoutWorkspace?.previewRows(rows) || rows;
-    const rowPercents = resolveRowHeightPercents(rows);
+    if (grid?.error) {
+      applyPreviewThemeSurface();
+      root.style.setProperty("--preview-top-bar-height", "0px");
+      root.style.setProperty("--preview-bottom-padding", "0px");
+      root.innerHTML = `<div class="layout-editing-grid-error" role="status">${escapeHtml(grid.error)}</div>`;
+      setStatus("layout-preview-meta", grid.error, "err");
+      renderThemeSupplementPreview();
+      updateFixedChromeMetrics();
+      return;
+    }
+    const rowPercents = grid ? null : resolveRowHeightPercents(rows);
     const auxBarConfig = getAuxBarConfig();
     const auxBarKeys = getAuxBarKeys();
     const cfg = state.themeAppSync;
     const configuredKeyVGap = Math.max(0, Number(cfg.keyVGap) || 0);
     const punctPos = cfg.punctPos || 'bottom';
-    const landscape = resolvePreviewLandscape();
+    const landscape = resolvePreviewLandscape(previewSplit);
     const previewMetrics = resolvePreviewMetrics(landscape);
     const keyboardRenderWidth = resolvePreviewKeyboardWidth(root, previewMetrics, landscape);
     const previewScale = keyboardRenderWidth / previewMetrics.maxWidth;
@@ -5800,62 +5998,24 @@
       : "";
     // 已画出真实工具栏时不再为真机 kawaiiBarHeightPx 预留空白，避免重复留白。
     root.style.setProperty('--preview-top-bar-height', kbToolbarHtml ? "0px" : `${previewMetrics.topBarHeight * previewScale}px`);
-    const rowsHtml = rows.map((row, rowIndex) => {
-      const rowHeight = Math.max(
-        1,
-        Math.round(mainContentHeight * (rowPercents[rowIndex] || 0) / 100)
-      );
-      const keyHeight = effectivePreviewKeyHeight(rowHeight, keyVGap);
-      const workRow = splitRender ? duplicateMiddleKeyForPreview(row) : row;
-      const splitLayout = splitRender ? resolveSplitRowLayout(workRow, splitGapFrac, splitAlignHalves, auxGeometry.keyAreaScale) : null;
-      const widths = splitLayout ? splitLayout.widths : resolveRegularRowWidths(workRow);
-      return `<div class="layout-row" style="--row-height:${rowHeight}px;--key-height:${keyHeight}px"><div class="keys">${workRow.map((sourceKey, keyIndex) => {
-        const { key, appearanceKey } = resolvePreviewKey(sourceKey);
-        const w = widths[keyIndex] || 0;
-        const widthPercent = `${(w * 100).toFixed(6)}%`;
-        const previewColors = resolvePreviewColorsForKey(appearanceKey);
-        const isActionKey = appearanceKey.type === 'ReturnKey' || appearanceKey.type === 'LayoutSwitchKey' || appearanceKey.type === 'LayerSwitchKey';
-        const altLayout = resolvePreviewAltTextLayout(key, punctPos, keyHeight, previewScale, appearanceKey);
-        const punctPlacement = altLayout.mode;
-        const keyExtraClasses = [
-          cfg.borderEnabled ? '' : 'no-border',
-          cfg.borderEnabled && !cfg.borderOutline ? 'border-shadow' : '',
-          cfg.borderEnabled && cfg.borderOutline ? 'border-outline' : '',
-          (cfg.borderEnabled
-            ? (cfg.gboardStyle && isActionKey)
-            : (appearanceKey.type === 'ReturnKey' || (cfg.gboardStyle && (appearanceKey.type === 'LayoutSwitchKey' || appearanceKey.type === 'LayerSwitchKey'))))
-            ? 'gboard-pill'
-            : '',
-          punctPlacement === 'bottom' ? 'punct-bottom' : punctPlacement === 'top-center' ? 'punct-top-center' : '',
-          altLayout.moveMain ? 'preview-alt-moves-main' : ''
-        ].filter(Boolean).join(' ');
-        const borderWidth = cfg.borderEnabled ? (cfg.borderOutline ? previewScale : 0) : 0;
-        const keyStyle = `--preview-main-size:${previewMainFontMaxForKey(appearanceKey)};--preview-main-bottom-inset:${altLayout.mainBottomInset}px;--preview-label-safe-h:${altLayout.safeH}px;--preview-key-bg:${previewColors.backgroundCss};color:${previewColors.textCss};--preview-icon-color:${previewColors.iconCss};border-color:${previewColors.borderCss};--preview-key-shadow:${previewColors.borderCss};border-width:${borderWidth}px;border-style:${borderWidth > 0 ? 'solid' : 'none'};`;
-        const alt = keySwipeHintHtml(key, altLayout, previewColors);
-        let badges = "";
-        if (state.previewShowHints !== false) {
-          if (key.longPress) badges += `<span class="key-badge key-badge-lp" title="长按事件"></span>`;
-          if (key.tap) badges += `<span class="key-badge key-badge-macro" title="含点击宏"></span>`;
-          if (key.swipeUp || key.swipeDown) badges += `<span class="key-badge key-badge-swipe" title="含上下划动"></span>`;
-          else if (key.swipe) badges += `<span class="key-badge key-badge-swipe-legacy" title="含划动（旧单槽）"></span>`;
-        }
-        if (badges) badges = `<span class="layout-key-badges" aria-hidden="true">${badges}</span>`;
-        const originalIndex = sourceKey.__workspaceIndex ?? (typeof sourceKey.__dupOf === "number" ? sourceKey.__dupOf : keyIndex);
-        const previewEditTitle = `${keyTypeLabel(sourceKey.type)}${state.previewComposing ? "（合成中预览）" : ""}。点击按键可直接编辑`;
-        // PlaceholderKey 始终只承担布局占位，不在预览中绘制成独立按键；
-        // transparent 仅影响编辑器/导出语义，不能改变预览的空白占位外观。
-        const isGhostPlaceholder = sourceKey.type === "PlaceholderKey";
-        const dupAttr = typeof sourceKey.__dupOf === "number" ? ` data-preview-dup="1"` : "";
-        const slotHtml = isGhostPlaceholder
-          ? `<div class="layout-key-slot" style="--key-width:${widthPercent}"><div class="layout-key placeholder-key-ghost" style="--key-width:${widthPercent}" data-preview-row="${rowIndex}" data-preview-key="${originalIndex}"${dupAttr} tabindex="0" role="button" title="${escapeAttr(previewEditTitle)}"></div></div>`
-          : `<div class="layout-key-slot" style="--key-width:${widthPercent}"><div class="layout-key ${previewVariantClass(appearanceKey)} ${keyExtraClasses}" style="${escapeAttr(keyStyle)}" data-preview-row="${rowIndex}" data-preview-key="${originalIndex}"${dupAttr} tabindex="0" role="button" title="${escapeAttr(previewEditTitle)}"><span class="layout-key-blur-mask"></span><span class="layout-key-blur-tint"></span><span class="layout-key-main">${previewKeyFaceHtml(key)}</span>${alt}${badges}</div></div>`;
-        if (splitLayout && splitLayout.gapAfter === keyIndex) {
-          const renderedGapPct = Math.max(0, (splitLayout.gapFracRendered ?? splitGapFrac) * 100).toFixed(4);
-          return `${slotHtml}<div class="layout-key-slot layout-split-gap" style="--key-width:${renderedGapPct}%"></div>`;
-        }
-        return slotHtml;
-      }).join("")}</div></div>`;
-    }).join("");
+    const rowsHtml = grid
+      ? renderEditingGridHtml(grid, mainContentHeight, keyVGap, previewScale, punctPos, cfg)
+      : rows.map((row, rowIndex) => {
+        const rowHeight = Math.max(1, Math.round(mainContentHeight * (rowPercents[rowIndex] || 0) / 100));
+        const keyHeight = effectivePreviewKeyHeight(rowHeight, keyVGap);
+        const workRow = splitRender ? duplicateMiddleKeyForPreview(row) : row;
+        const splitLayout = splitRender ? resolveSplitRowLayout(workRow, splitGapFrac, splitAlignHalves, auxGeometry.keyAreaScale) : null;
+        const widths = splitLayout ? splitLayout.widths : resolveRegularRowWidths(workRow);
+        return `<div class="layout-row" style="--row-height:${rowHeight}px;--key-height:${keyHeight}px"><div class="keys">${workRow.map((sourceKey, keyIndex) => {
+          const widthPercent = `${((widths[keyIndex] || 0) * 100).toFixed(6)}%`;
+          const slotHtml = renderLayoutPreviewKeySlot(sourceKey, rowIndex, keyIndex, `--key-width:${widthPercent}`, keyHeight, previewScale, punctPos, cfg);
+          if (splitLayout && splitLayout.gapAfter === keyIndex) {
+            const renderedGapPct = Math.max(0, (splitLayout.gapFracRendered ?? splitGapFrac) * 100).toFixed(4);
+            return `${slotHtml}<div class="layout-key-slot layout-split-gap" style="--key-width:${renderedGapPct}%"></div>`;
+          }
+          return slotHtml;
+        }).join("")}</div></div>`;
+      }).join("");
     // 状态区展开只替换键盘区的内容、绝不改变预览高度：键盘行继续留在 DOM 里当高度基准
     // （visibility:hidden 仍参与布局），状态区叠在它上方并裁剪收口。因为高度由未展开时的
     // 键盘行决定，所以勾选前后卡片外框尺寸、工具栏位置都不位移；状态区条目比按键少，
@@ -5876,25 +6036,104 @@
     const splitMeta = splitRender
       ? `，分体布局（中缝 ${Math.round(splitGapFrac * 100)}%${splitAlignHalves ? "" : "，不强制对齐"}）`
       : "";
-    setStatus("layout-preview-meta", `${entryKey(state.selectedBase, state.selectedSubmode)}，${landscape ? "横屏" : "竖屏"}${state.previewComposing ? "，合成中" : ""}${height ? `，键盘高度 ${height}%` : ""}${splitMeta}${auxMeta}${kbMeta}`, "");
+    const gridMeta = grid ? `，编辑网格 ${grid.columnCount} 列 × ${grid.rowCount} 行` : "";
+    setStatus("layout-preview-meta", `${entryKey(state.selectedBase, state.selectedSubmode)}，${landscape ? "横屏" : "竖屏"}${state.previewComposing ? "，合成中" : ""}${height ? `，键盘高度 ${height}%` : ""}${gridMeta}${splitMeta}${auxMeta}${kbMeta}`, "");
     renderThemeSupplementPreview();
-    schedulePreviewThemeSurfaces(root, rows, auxBarKeys, previewScale);
+    schedulePreviewThemeSurfaces(root, rows, auxBarPreviewKeys(auxBarConfig, auxBarKeys), previewScale);
     updateFixedChromeMetrics();
   }
 
-  function resolveVerticalAuxBarPreview(config, keys, keyRowCount, totalHeight) {
-    // BaseKeyboard 限制自定义键数；固定末键也取这一截断列表的最后一个。
-    const visibleKeys = keys.slice(0, keyRowCount);
-    const heightPercents = resolveRowHeightPercents(visibleKeys.map(key => [key]));
-    const lastIndex = visibleKeys.length - 1;
-    const pinnedPercent = state.previewComposing && config.pinLastKey && lastIndex >= 0
-      ? Math.min(50, heightPercents[lastIndex] || 0) : 0;
-    const viewportHeight = Math.max(0, Number(totalHeight) || 0) * (1 - pinnedPercent / 100);
-    const visibleCount = normalizeAuxBarTabVisibleCount(config.tabVisibleCount);
-    return { keys: visibleKeys, heightPercents, lastIndex, pinnedPercent, viewportHeight, visibleCount,
-      tabHeight: viewportHeight > 0 ? Math.max(1, Math.floor(viewportHeight / visibleCount)) : 0,
-      // 固定示例只用于尺寸预览；实际音节由输入法提供。
-      tabs: state.previewComposing ? ["ni", "hao", "zhong", "zhou", "e", "shu", "ru", "fa", "ce", "shi"] : [] };
+  // 对齐 AuxBarT9Layout：缺省高度取主键盘末行，先保证能放下的最小高度，
+  // 再按最大余数分配像素。功能键不受主键盘行数限制，合计最多占一半。
+  function auxT9FunctionHeights(keys, height, rowCount, lastRow) {
+    const valid = n => Number.isFinite(n) && n >= 1 && n <= 100;
+    const fallback = valid(lastRow) ? lastRow : 100 / Math.max(1, rowCount);
+    const weights = keys.map(key => valid(key.rowHeightPercent) ? key.rowHeightPercent : fallback);
+    const heights = weights.map(() => 0);
+    const cap = Math.floor(height / 2);
+    if (!cap || !keys.length) return heights;
+    const sum = weights.reduce((a, b) => a + b, 0);
+    let remaining = Math.min(cap, Math.max(keys.length, Math.round(height * sum / 100)));
+    let active = weights.map((weight, index) => ({ weight, index }));
+    while (active.length) {
+      const totalWeight = active.reduce((n, item) => n + item.weight, 0);
+      const shares = active.map(({ index, weight }) => ({ index, exact: remaining * weight / totalWeight }));
+      const tiny = cap >= keys.length ? shares.filter(item => item.exact < 1) : [];
+      if (tiny.length) {
+        for (const item of tiny) heights[item.index] = 1;
+        remaining -= tiny.length;
+        active = active.filter(item => !heights[item.index]);
+        continue;
+      }
+      for (const { index, exact } of shares) {
+        heights[index] = Math.floor(exact);
+        remaining -= heights[index];
+      }
+      shares.sort((a, b) => (b.exact % 1) - (a.exact % 1) || a.index - b.index);
+      for (let i = 0; i < remaining; i++) heights[shares[i].index]++;
+      break;
+    }
+    return heights;
+  }
+
+  function auxT9PreviewColors(t9) {
+    const color = (field) => {
+      const value = t9?.[field + "_color"];
+      return resolveKeyColorValue({ value: auxColorInt(value) ? value : null, ref: t9?.[field + "_color_ref"] }, "value", "ref", null);
+    };
+    const background = color("background");
+    const shadow = color("shadow");
+    const themed = state.themeAppSync?.borderEnabled || shadow != null;
+    const fill = background ?? (themed ? resolveThemeTokenColor("keyBackgroundColor") : 0);
+    const edge = shadow ?? (themed && background == null ? resolveThemeTokenColor("keyShadowColor") : 0);
+    return { backgroundCss: argbToCss(fill), textCss: argbToCss(color("text") ?? resolveThemeTokenColor("keyTextColor")),
+      borderCss: argbToCss(edge), outline: (fill >>> 24) < 255 || state.themeAppSync?.borderOutline };
+  }
+
+  function resolveVerticalAuxBarPreview(config, keys, keyRowCount, totalHeight, lastRow = resolveRowHeightPercents(getRows()).at(-1)) {
+    const t9 = isAuxBarT9(config);
+    const visibleKeys = t9 ? auxBarPreviewKeys(config, keys) : keys.slice(0, keyRowCount);
+    const height = Number(totalHeight) > 0 ? Math.round(totalHeight) : 10000;
+    const heights = t9 ? auxT9FunctionHeights(visibleKeys, height, keyRowCount, lastRow) : [];
+    const fixed = heights.reduce((sum, n) => sum + n, 0);
+    const viewportHeight = height - fixed;
+    // 只展示尺寸样例，不判断引擎的实际输入序列或符号模式。
+    const stroke = state.previewComposing && config.filterMode === "stroke";
+    const visibleCount = stroke ? 5 : normalizeAuxBarTabVisibleCount(config.tabVisibleCount);
+    const tabs = state.previewComposing
+      ? (stroke ? ["一", "丨", "丿", "丶", "乛"] : ["ni", "hao", "zhong", "zhou", "e", "shu", "ru", "fa", "ce", "shi"])
+      : (t9 ? auxT9Symbols(config.t9) : []);
+    const boundary = index => Math.round(index * viewportHeight / visibleCount);
+    const tabHeight = Math.max(1, Math.floor(viewportHeight / visibleCount));
+    return { t9, keys: visibleKeys, tabs, heights, viewportHeight, visibleCount, fixedPercent: fixed * 100 / height,
+      colors: t9 ? auxT9PreviewColors(config.t9) : resolvePreviewColorsForKey({ type: "AlphabetKey" }),
+      heightPercents: t9 ? heights.map(n => n * 100 / height) : resolveRowHeightPercents(visibleKeys.map(key => [key])),
+      tabHeights: tabs.map((_, i) => t9 ? boundary(i + 1) - boundary(i) : tabHeight) };
+  }
+
+  function addT9AuxPreviewCells(model, addCell, x, y, width, themeKeyGroup) {
+    const { colors, viewportHeight } = model;
+    const clipRect = { x, y, width, height: viewportHeight };
+    if (model.t9) {
+      // 共用一张底色，符号不套用功能键的地址、图标和逐键阴影。
+      addCell({ type: "MacroKey" }, x, y, width, viewportHeight, true, "",
+        { auxT9Surface: true, main: "", icon: null, colors, clipRect: { ...clipRect } });
+    }
+    const textColors = model.t9 ? { ...colors, backgroundCss: "transparent", borderCss: "transparent" } : colors;
+    let top = y;
+    for (const [index, text] of model.tabs.entries()) {
+      if (top >= y + viewportHeight) break;
+      const size = model.tabHeights[index];
+      if (size > 0) addCell({ type: "MacroKey", label: text, displayText: text }, x, top, width, size, true, "",
+        { auxSourceIndex: null, auxTabIndex: index, clipRect, colors: textColors, main: text, icon: null });
+      top += size;
+    }
+    top = y + viewportHeight;
+    model.heights.forEach((size, index) => {
+      if (size > 0) addCell(model.keys[index], x, top, width, size, true,
+        `${themeKeyGroup}/aux/${index + 1}`, { auxSourceIndex: index });
+      top += size;
+    });
   }
 
   function buildAuxBarPreviewHtml(auxBarConfig, auxBarKeys, rowsHtml, cfg, geometry = resolveAuxBarPreviewGeometry(auxBarConfig, false, 0), keyRowCount = getRows().length) {
@@ -5918,17 +6157,24 @@
       const style = `${keyStyleOf(key)}--preview-main-bottom-inset:${layout.mainBottomInset}px;--preview-label-safe-h:${layout.safeH}px;`;
       return `<div class="layout-key-slot" style="--key-width:0%;--aux-key-flex:${verticalHeights[auxIndex] || 0}"><div class="layout-key ${previewVariantClass(active.appearanceKey)}${layout.moveMain ? " preview-alt-moves-main" : ""}" style="${escapeAttr(style)}" data-preview-aux-key="${auxIndex}" tabindex="0" role="button" title="${escapeAttr(`${keyTypeLabel(key.type)}。点击按键可直接编辑`)}"><span class="layout-key-blur-mask"></span><span class="layout-key-blur-tint"></span><span class="layout-key-main">${previewKeyFaceHtml(active.key)}</span>${keySwipeHintHtml(active.key, layout, colors)}</div></div>`;
     };
-    let auxKeysHtml = auxBarKeys.length
-      ? `<div class="keys aux-bar-keys">${auxBarKeys.map((key, index) => chipOf(key, index)).join("")}</div>`
-      : `<div class="aux-bar-placeholder">辅助选择栏（无按键，运行时显示候选标签页）</div>`;
-    if (vertical && state.previewComposing) {
-      const { tabs: examples, lastIndex, pinnedPercent, tabHeight, visibleCount } = verticalModel;
-      const tabSize = tabHeight > 0 ? tabHeight + "px" : (100 / visibleCount) + "%";
-      const colors = resolvePreviewColorsForKey({ type: "AlphabetKey" });
-      const tabs = examples.map((text) => `<div class="layout-key-slot" style="flex:0 0 ${tabSize};height:${tabSize};width:100%"><div class="layout-key" style="background:${colors.backgroundCss};color:${colors.textCss};height:calc(100% - var(--preview-key-vgap, 0px) * 2)"><span class="layout-key-main">${text}</span></div></div>`).join("");
-      const pinned = pinnedPercent > 0
-        ? `<div class="keys aux-bar-keys aux-bar-pinned-key" style="height:${pinnedPercent}%;flex:0 0 ${pinnedPercent}%">${chipOf(auxBarKeys[lastIndex], lastIndex, pinnedPercent)}</div>` : "";
-      auxKeysHtml = `<div class="aux-bar-composing-preview" style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0"><div class="keys aux-bar-keys aux-bar-tab-examples" title="音节示例，实际内容由输入法提供" style="flex:1 1 0;height:0;min-height:0;overflow:hidden;align-items:stretch">${tabs}</div>${pinned}</div>`;
+    let auxKeysHtml;
+    if (vertical && (verticalModel.t9 || state.previewComposing)) {
+      const { tabs, tabHeights, visibleCount, fixedPercent, t9, colors } = verticalModel;
+      const examples = state.previewComposing;
+      const items = tabs.map((text, i) => {
+        const size = geometry.mainHeight > 0 ? tabHeights[i] + "px" : 100 / visibleCount + "%";
+        const background = t9 ? "transparent" : colors.backgroundCss;
+        return `<div class="layout-key-slot" style="flex:0 0 ${size};height:${size};width:100%"><div class="layout-key" style="background:${background};color:${colors.textCss}"><span class="layout-key-main">${escapeHtml(text)}</span></div></div>`;
+      }).join("");
+      const pinned = fixedPercent > 0
+        ? `<div class="keys aux-bar-keys aux-bar-t9-keys" style="height:${fixedPercent}%;flex:0 0 ${fixedPercent}%">${auxBarKeys.map((key, i) => verticalHeights[i] > 0 ? chipOf(key, i) : "").join("")}</div>` : "";
+      const surface = t9 ? `--aux-fill:${colors.backgroundCss};--aux-shadow:${colors.outline ? "inset 0 0 0 1px" : "0 1px 0"} ${colors.borderCss};` : "overflow:hidden;";
+      const list = `<div class="keys aux-bar-keys ${t9 ? "aux-bar-t9-list" : ""} ${examples ? "aux-bar-tab-examples" : "aux-bar-t9-symbols"}" title="${examples ? "筛选示例，实际内容由输入法提供" : "T9 符号"}" style="flex:1 1 0;height:0;min-height:0;${surface}">${items}</div>`;
+      auxKeysHtml = `<div class="aux-bar-composing-preview" style="display:flex;flex-direction:column;width:100%;height:100%;min-height:0">${list}${pinned}</div>`;
+    } else {
+      auxKeysHtml = auxBarKeys.length
+        ? `<div class="keys aux-bar-keys">${auxBarKeys.map((key, index) => chipOf(key, index)).join("")}</div>`
+        : `<div class="aux-bar-placeholder">辅助选择栏（无按键，运行时显示候选标签页）</div>`;
     }
     const heightStyle = Number(geometry.height) > 0
       ? `height:${geometry.height}px;--row-height:${geometry.height}px;--key-height:${Math.max(1, geometry.height - (Number(cfg.keyVGap) || 0) * 2 * (geometry.dpScale || 1))}px;`
@@ -5966,7 +6212,7 @@
     const auxAttr = target.getAttribute("data-preview-aux-key");
     if (auxAttr !== null && auxAttr !== "") {
       const auxIndex = Number(auxAttr);
-      if (!Number.isInteger(auxIndex) || auxIndex < 0 || auxIndex >= getAuxBarKeys().length) return false;
+      if (!Number.isInteger(auxIndex) || auxIndex < 0 || auxIndex >= editableAuxBarKeys().length) return false;
       if (layoutWorkspace && !layoutWorkspace.guard(() => openPreviewKeyEditor(target))) return false;
       openKeyEditorDialog(-1, -1, false, auxIndex);
       return true;
@@ -5977,7 +6223,7 @@
     const rowIndex = Number(rowAttr);
     const keyIndex = Number(keyAttr);
     // A separately configured split preview must edit the split source it displays.
-    if (state.previewSplit && !state.editingSplit && getVariantRows(state.selectedBase, state.selectedSubmode)) {
+    if (resolveKeyboardPreviewSource().previewingVariant) {
       if (layoutWorkspace && !layoutWorkspace.guard(() => openPreviewKeyEditor(target))) return false;
       layoutWorkspace?.suspend();
       state.editingSplit = true;
@@ -6238,10 +6484,11 @@
    * 曾经没有量测时直接返回 null，调用方退回「360dp 宽 + 20/9 名义高」，
    * 于是工具栏按 40 CSS px（≈25dp）绘制、键盘行却按 30% 的另一套比例撑高，
    * 同一块预览里出现两种密度，和实机必然对不上。 */
-  function resolvePreviewLandscape() {
+  function resolvePreviewLandscape(split = null) {
     if (state.previewOrientation === "landscape") return true;
     if (state.previewOrientation === "portrait") return false;
-    return state.activeTab !== "tab-symbols" && state.selectedBase !== TEXT_EDITOR_LAYOUT_NAME && !!state.previewSplit;
+    return state.activeTab !== "tab-symbols" && state.selectedBase !== TEXT_EDITOR_LAYOUT_NAME &&
+      (split ?? resolveKeyboardPreviewSource().split);
   }
 
   function resolvePreviewMetrics(landscape = false) {
@@ -6442,7 +6689,7 @@
       if (state.dragRow === rowIndex) block.classList.add("dragging");
       block.dataset.rowIndex = String(rowIndex);
       block.innerHTML = `
-        <span class="row-drag-handle" title="拖拽第 ${rowIndex + 1} 行排序">${rowIndex + 1}<span aria-hidden="true">⠿</span></span>
+        <span class="row-drag-handle" role="button" tabindex="0" aria-label="第 ${rowIndex + 1} 行排序：聚焦后用上下方向键移动，或直接拖拽" title="拖拽第 ${rowIndex + 1} 行排序；聚焦后可用上下方向键移动">${rowIndex + 1}<span aria-hidden="true">⠿</span></span>
         <div class="chip-list key-list" data-row-index="${rowIndex}" title="按住空白处可上下拖拽调整行顺序"></div>
         <button type="button" class="row-settings" title="第 ${rowIndex + 1} 行设置：行高与分体断点" ${row.length ? "" : "disabled"}>设置</button>
         <button type="button" class="row-swipe-menu mini-button" aria-label="第 ${rowIndex + 1} 行操作" aria-haspopup="dialog" aria-controls="layout-swipe-menu">⋯</button>
@@ -6456,6 +6703,22 @@
       block.querySelector(".row-copy").addEventListener("click", () => copyLayoutRow(rowIndex));
       block.querySelector(".row-delete").addEventListener("click", () => deleteRow(rowIndex));
       bindRowDrag(block);
+      // 键盘可达的行排序：与拖拽走同一 moveRow，未应用草稿时同样先询问。
+      block.querySelector(".row-drag-handle").addEventListener("keydown", (ev) => {
+        if (ev.key !== "ArrowUp" && ev.key !== "ArrowDown") return;
+        ev.preventDefault();
+        const moveByKeyboard = (delta) => {
+          const next = rowIndex + delta;
+          if (next < 0 || next >= getRows().length) return;
+          if (layoutWorkspace && !layoutWorkspace.guard(() => moveByKeyboard(delta))) return;
+          if (moveRow(rowIndex, next) == null) return;
+          requestAnimationFrame(() => {
+            document.querySelector(`#layout-rows .layout-row-editor[data-row-index="${next}"] .row-drag-handle`)
+              ?.focus({ preventScroll: true });
+          });
+        };
+        moveByKeyboard(ev.key === "ArrowUp" ? -1 : 1);
+      });
 
       const keysWrap = block.querySelector(".key-list");
       row.forEach((key, keyIndex) => {
@@ -6697,12 +6960,10 @@
   }
 
   function deleteAuxBarKey(auxBarKeyIndex) {
-    const keys = getAuxBarKeys();
+    const keys = editableAuxBarKeys();
     if (auxBarKeyIndex < 0 || auxBarKeyIndex >= keys.length) return;
     keys.splice(auxBarKeyIndex, 1);
-    setAuxBarKeys(state.selectedBase, state.selectedSubmode, keys);
-    syncLayoutUiFromState();
-    renderAuxBarKeyChips();
+    saveEditableAuxBarKeys(keys);
   }
 
   function bindRowDrag(node) {
@@ -7230,7 +7491,7 @@
 
   function getEditingKeySource(rowIndex, keyIndex, auxBarKeyIndex = -1) {
     if (auxBarKeyIndex >= 0) {
-      const keys = getAuxBarKeys();
+      const keys = editableAuxBarKeys();
       return keys[auxBarKeyIndex] || { type: "AlphabetKey", main: "x", alt: "" };
     }
     const rows = getRows();
@@ -7245,6 +7506,96 @@
     { value: "bottom", label: "底部" },
     { value: "above_preedit", label: "预编辑上方" }
   ];
+
+  // 嵌套按键编辑器和符号、颜色表单共用草稿。外层取消时不改布局和历史。
+  let auxDialogDraft = null;
+
+  function auxDialogT9() {
+    return isAuxBarT9({ position: el("layout-aux-bar-position").value, pinLastKey: el("layout-aux-bar-pin-last-key").checked });
+  }
+
+  function editableAuxBarKeys() {
+    if (auxDialogDraft && el("layout-aux-bar-dialog").open) {
+      return deepClone(auxDialogT9() ? auxDialogDraft.t9Keys : auxDialogDraft.keys);
+    }
+    return deepClone(auxBarPreviewKeys(getAuxBarConfig(), getAuxBarKeys()));
+  }
+
+  function saveEditableAuxBarKeys(keys) {
+    if (auxDialogDraft && el("layout-aux-bar-dialog").open) {
+      if (auxDialogT9()) {
+        auxDialogDraft.t9Keys = keys;
+        auxDialogDraft.t9KeysChanged = true;
+      } else {
+        auxDialogDraft.keys = keys;
+        auxDialogDraft.keysChanged = true;
+      }
+      renderAuxBarKeyChips();
+      return;
+    }
+    const { selectedBase: base, selectedSubmode: sub } = state;
+    const config = getAuxBarConfig();
+    if (isAuxBarT9(config)) {
+      getAuxBarMeta(base, sub, true).t9 = { ...config.t9, keys };
+    } else {
+      setAuxBarKeys(base, sub, keys);
+    }
+    syncLayoutUiFromState();
+  }
+
+  function populateAuxT9Fields(base, submode) {
+    const raw = getAuxBarMeta(base, submode)?.t9;
+    const t9 = auxObject(raw) ? deepClone(raw) : {};
+    const filter = getMetaContainer(base, submode)?.candidate_filter_mode === "stroke" ? "stroke" : "pinyin";
+    el("layout-aux-bar-filter").value = filter;
+    const symbols = el("layout-aux-bar-t9-symbols");
+    symbols.value = auxT9Symbols(t9).join("\n");
+    const draft = { base, submode, filter, symbols: symbols.value, t9, keys: getAuxBarKeys(),
+      t9Keys: Array.isArray(t9.keys) ? t9.keys.filter(auxObject) : [], colors: {},
+      count: el("layout-aux-bar-tab-count").value, size: el("layout-aux-bar-size").value };
+    for (const name of AUX_T9_COLORS) {
+      const color = t9[name + "_color"];
+      const ref = t9[name + "_color_ref"];
+      const input = el("layout-aux-bar-t9-" + name);
+      const reference = el("layout-aux-bar-t9-" + name + "-ref");
+      input.value = auxColorInt(color) ? toArgbHex(color) : "";
+      reference.value = typeof ref === "string" ? ref : "";
+      draft.colors[name] = { value: input.value, ref: reference.value };
+    }
+    el("layout-aux-bar-t9-refs").innerHTML = [...themeColorTokens.map(token => "theme:" + token), ...monetResourceIds]
+      .map(value => `<option value="${escapeAttr(value)}"></option>`).join("");
+    auxDialogDraft = draft;
+  }
+
+  function readAuxT9Changes(draft) {
+    // 仅覆盖实际改动的字段；区分未配置、空数组、透明 0，保留未知字段。
+    const t9 = { ...draft.t9 };
+    let changed = false;
+    if (draft.t9KeysChanged) { t9.keys = draft.t9Keys; changed = true; }
+    const symbols = el("layout-aux-bar-t9-symbols").value;
+    if (symbols !== draft.symbols) {
+      t9.symbols = auxT9Symbols({ symbols: symbols.split(/\r\n?|\n/) });
+      changed = true;
+    }
+    for (const name of AUX_T9_COLORS) {
+      const field = name + "_color";
+      const value = el("layout-aux-bar-t9-" + name).value.trim();
+      const ref = el("layout-aux-bar-t9-" + name + "-ref").value.trim();
+      if (value !== draft.colors[name].value) {
+        if (!value) delete t9[field];
+        else if (/^#[a-f\d]{6}([a-f\d]{2})?$/i.test(value)) t9[field] = parseColorValue(value);
+        else if (/^-?\d+$/.test(value) && auxColorInt(Number(value))) t9[field] = Number(value);
+        else throw new Error(`T9 ${field} 请填写 #AARRGGBB、#RRGGBB 或 32 位有符号整数`);
+        changed = true;
+      }
+      if (ref !== draft.colors[name].ref.trim()) {
+        if (ref) t9[field + "_ref"] = ref;
+        else delete t9[field + "_ref"];
+        changed = true;
+      }
+    }
+    return changed ? t9 : null;
+  }
 
   function openAuxBarDialog() {
     try {
@@ -7266,7 +7617,7 @@
       el("layout-aux-bar-tab-count-value").textContent = el("layout-aux-bar-tab-count").value;
       el("layout-aux-bar-pin-last-key").checked = config?.pinLastKey === true;
       el("layout-aux-bar-target").textContent = entryKey(base, submode);
-      renderAuxBarKeyChips();
+      populateAuxT9Fields(base, submode);
       updateAuxBarDialogFieldVisibility();
       setStatus("layout-aux-bar-status", "", "");
       el("layout-aux-bar-dialog").showModal();
@@ -7284,20 +7635,26 @@
       if (node) node.disabled = !showSize;
     });
     const vertical = position === "left" || position === "right";
-    for (const id of ["layout-aux-bar-tab-count", "layout-aux-bar-pin-last-key"]) el(id).disabled = !vertical;
-    for (const id of ["layout-aux-bar-tab-count-label", "layout-aux-bar-pin-last-key-label"]) el(id).classList.toggle("dimmed", !vertical);
-    const sizeLabel = el("layout-aux-bar-size-label");
-    if (sizeLabel) sizeLabel.classList.toggle("dimmed", !showSize);
-    const keysSection = el("layout-aux-bar-keys-section");
-    if (keysSection) keysSection.hidden = !position || position === "above_preedit";
-    const keysHint = el("layout-aux-bar-keys-hint");
-    if (keysHint) keysHint.hidden = !!position && position !== "above_preedit";
+    const t9 = auxDialogT9();
+    const showCount = vertical && (t9 || el("layout-aux-bar-filter").value !== "stroke");
+    el("layout-aux-bar-tab-count").disabled = !showCount;
+    el("layout-aux-bar-count-row").hidden = !showCount;
+    el("layout-aux-bar-pin-last-key").disabled = !vertical;
+    el("layout-aux-bar-pin-last-key-label").classList.toggle("dimmed", !vertical);
+    el("layout-aux-bar-size-label").classList.toggle("dimmed", !showSize);
+    el("layout-aux-bar-t9").hidden = !t9;
+    el("layout-aux-bar-keys-section").hidden = !position;
+    el("layout-aux-bar-keys-hint").hidden = !!position;
+    renderAuxBarKeyChips();
   }
 
   function renderAuxBarKeyChips() {
     const wrap = el("layout-aux-bar-key-list");
-    if (!wrap) return;
-    const keys = getAuxBarKeys();
+    if (!wrap || !auxDialogDraft) return;
+    const t9 = auxDialogT9();
+    const keys = t9 ? auxDialogDraft.t9Keys : auxDialogDraft.keys;
+    el("layout-aux-bar-keys-title").textContent = (t9 ? "T9 底部功能键（合计最多占半栏）" : "普通辅助栏按键") + " · 点击编辑，右键删除";
+    el("layout-aux-bar-keys-empty").textContent = t9 ? "暂无 T9 功能键，点击 + 添加。" : "暂无普通按键，点击 + 添加。";
     wrap.innerHTML = "";
     keys.forEach((key, index) => {
       const chip = document.createElement("button");
@@ -7307,14 +7664,12 @@
       chip.innerHTML = `<span class="chip-main">${escapeHtml(editorKeyLabel(key))}</span>`;
       chip.title = `${keyTypeLabel(key.type)}。点击编辑，右键删除`;
       chip.addEventListener("click", () => {
-        state.layoutKeyDialogTouchOpenUntil = Date.now() + 1000;
         openKeyEditorDialog(-1, -1, false, index);
       });
       chip.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
         if (!confirm(`删除辅助栏按键「${editorKeyLabel(key)}」？`)) return;
         deleteAuxBarKey(index);
-        renderAuxBarKeyChips();
       });
       wrap.appendChild(chip);
     });
@@ -7322,9 +7677,8 @@
     add.type = "button";
     add.className = "layout-chip aux-bar-chip aux-bar-chip-add";
     add.innerHTML = `<span class="chip-main">+</span>`;
-    add.title = "新增辅助栏按键";
+    add.title = t9 ? "新增 T9 功能键" : "新增辅助栏按键";
     add.addEventListener("click", () => {
-      state.layoutKeyDialogTouchOpenUntil = Date.now() + 1000;
       keyDialogState.auxBarMode = true;
       openKeyEditorDialog(-1, -1, true, -1);
     });
@@ -7335,20 +7689,24 @@
 
   function saveAuxBarDialog() {
     try {
-      const base = state.selectedBase;
-      const submode = state.selectedSubmode;
+      const draft = auxDialogDraft;
+      const { base, submode } = draft;
+      if (base !== state.selectedBase || submode !== state.selectedSubmode) throw new Error("布局已切换，请重新打开辅助栏设置");
+      const t9 = readAuxT9Changes(draft);
+      const old = getAuxBarConfig(base, submode);
       const position = el("layout-aux-bar-position").value;
-      if (!position) {
-        setAuxBarConfig(base, submode, null);
-      } else {
-        const sizePercent = position === "above_preedit"
-          ? 0
-          : Math.min(95, Math.max(5, Number(el("layout-aux-bar-size").value) || 15));
-        const vertical = position === "left" || position === "right";
-        const tabVisibleCount = vertical ? normalizeAuxBarTabVisibleCount(el("layout-aux-bar-tab-count").value) : 6.5;
-        const pinLastKey = vertical && el("layout-aux-bar-pin-last-key").checked;
-        setAuxBarConfig(base, submode, { position, sizePercent, tabVisibleCount, pinLastKey });
-      }
+      const count = el("layout-aux-bar-tab-count").value;
+      const size = el("layout-aux-bar-size").value;
+      const filter = el("layout-aux-bar-filter").value;
+      if (t9) getAuxBarMeta(base, submode, true).t9 = t9;
+      if (draft.keysChanged) setAuxBarKeys(base, submode, draft.keys);
+      if (filter !== draft.filter) getMetaContainer(base, submode, true).candidate_filter_mode = filter;
+      // 横栏只停用开关；切回左右栏时恢复原有偏好和独立内容。
+      setAuxBarConfig(base, submode, position ? {
+        position, pinLastKey: el("layout-aux-bar-pin-last-key").checked,
+        sizePercent: size === draft.size && old?.sizePercent ? old.sizePercent : Number(size),
+        tabVisibleCount: count === draft.count && old ? old.tabVisibleCount : normalizeAuxBarTabVisibleCount(count)
+      } : null);
       el("layout-aux-bar-dialog").close();
       syncLayoutUiFromState();
     } catch (e) {
@@ -7812,13 +8170,12 @@
         const key = deepClone(keyDialogState.draft || {});
         normalizeRowHeightKey(key);
         normalizeDraftForSaveByAppRules(key);
-        const keys = getAuxBarKeys();
+        const keys = editableAuxBarKeys();
         if (auxBarKeyIndex >= 0 && auxBarKeyIndex < keys.length) keys[auxBarKeyIndex] = key;
         else keys.push(key);
-        setAuxBarKeys(state.selectedBase, state.selectedSubmode, keys);
+        saveEditableAuxBarKeys(keys);
         el("layout-key-dialog").close();
-        syncLayoutUiFromState();
-        renderAuxBarKeyChips();
+
         return;
       }
       const rows = getRows();
@@ -10084,6 +10441,14 @@
     }
     el("layout-open-aux-bar").addEventListener("click", openAuxBarDialog);
     el("layout-aux-bar-position").addEventListener("change", updateAuxBarDialogFieldVisibility);
+    el("layout-aux-bar-filter").addEventListener("change", updateAuxBarDialogFieldVisibility);
+    el("layout-aux-bar-pin-last-key").addEventListener("change", updateAuxBarDialogFieldVisibility);
+    el("layout-aux-bar-t9-defaults").addEventListener("click", () => {
+      el("layout-aux-bar-t9-symbols").value = AUX_T9_SYMBOLS.join("\n");
+    });
+    el("layout-aux-bar-dialog").addEventListener("close", () => {
+      if (!el("layout-aux-bar-dialog").open) auxDialogDraft = null;
+    });
     const auxSizeRange = el("layout-aux-bar-size");
     auxSizeRange.addEventListener("input", () => {
       el("layout-aux-bar-size-value").textContent = `${auxSizeRange.value}%`;
@@ -10654,7 +11019,8 @@
       const face = Object.hasOwn(icon, "preparedFace") ? icon.preparedFace
         : await prepareKeyFace(icon.shape, icon.sources, icon.geometry, foreground, icon.wide, null, icon.iconScale, icon.isLetter);
       if (!face) return false;
-      const unit = icon.geometry.unit;
+      const base = icon.geometry.unit;
+      const unit = base * (face.drawScale ?? iconPreviewDrawScale(face.width * base, face.height * base, width, height, iconPreviewPercent / 100));
       paintKeyFace(ctx, face, x + (width - face.width * unit) / 2, y + (height - face.height * unit) / 2, unit);
       return true;
     }
@@ -10682,25 +11048,24 @@
         image.src = url;
       }));
       const image = await cache.get(url);
-      const side = Math.max(1, Math.min(size, width, height));
+      const base = Math.max(1, Math.min(size, width, height));
+      const side = base * iconPreviewDrawScale(base, base, width, height, iconPreviewPercent / 100);
       ctx.drawImage(image, x + (width - side) / 2, y + (height - side) / 2, side, side);
       return true;
     } catch (_) { return false; }
   }
 
   function resolveCanvasPreviewGeometry(targetWidth) {
-    const landscape = resolvePreviewLandscape();
+    const { sourceRows, grid, split } = resolveKeyboardPreviewSource();
+    if (grid?.error) throw new Error(grid.error);
+    const landscape = resolvePreviewLandscape(split);
     const metrics = resolvePreviewMetrics(landscape);
     const padding = LONG_IMAGE_PREVIEW_PADDING;
     const width = Math.min(landscape ? LIVE_PREVIEW_SPLIT_MAX_WIDTH : LONG_IMAGE_PREVIEW_KEYBOARD_MAX_WIDTH,
       Math.max(1, targetWidth - padding * 2));
     const scale = width / metrics.maxWidth;
     const cfg = deepClone(state.themeAppSync);
-    const split = state.selectedBase !== TEXT_EDITOR_LAYOUT_NAME && !!state.previewSplit;
-    const sourceRows = split && !state.editingSplit
-      ? getVariantRows(state.selectedBase, state.selectedSubmode) || getRowsDockedRows(state.selectedBase, state.selectedSubmode)
-      : getRows();
-    const rows = deepClone(sourceRows);
+    const rows = sourceRows;
     const contentHeight = resolvePreviewContentHeight(rows, resolvePreviewHeightScale(metrics, landscape), width, metrics);
     const auxConfig = getAuxBarConfig();
     const auxKeys = deepClone(getAuxBarKeys());
@@ -10737,45 +11102,41 @@
         ...extra
       });
     };
-    const percents = resolveRowHeightPercents(rows);
-    let rowY = mainY;
-    rows.forEach((row, rowIndex) => {
-      const rowHeight = Math.max(1, Math.round(aux.mainHeight * percents[rowIndex] / 100));
-      const workRow = split ? duplicateMiddleKeyForPreview(row) : row;
-      const splitLayout = split ? resolveSplitRowLayout(workRow, gap, cfg.splitAlignHalves !== false, aux.keyAreaScale) : null;
-      const widths = splitLayout ? splitLayout.widths : resolveRegularRowWidths(workRow);
-      const side = metrics.sidePadding * scale;
-      const availableWidth = Math.max(1, mainWidth - side * 2);
-      const total = widths.reduce((sum, value) => sum + value, 0) + (splitLayout?.gapFracRendered || 0);
-      let rowX = mainX + side + availableWidth * (1 - total) / 2;
-      workRow.forEach((key, index) => {
-        const slotWidth = availableWidth * widths[index];
-        const sourceIndex = Number.isInteger(key.__dupOf) ? key.__dupOf : row.indexOf(key);
-        addCell(key, rowX, rowY, slotWidth, rowHeight, false, `${themeKeyGroup}/${rowIndex + 1}/${sourceIndex + 1}`);
-        rowX += slotWidth;
-        if (splitLayout?.gapAfter === index) rowX += availableWidth * splitLayout.gapFracRendered;
+    const side = metrics.sidePadding * scale;
+    const availableWidth = Math.max(1, mainWidth - side * 2);
+    const percents = grid ? Array(grid.rowCount).fill(100 / grid.rowCount) : resolveRowHeightPercents(rows);
+    if (grid) {
+      const columnWidth = availableWidth / grid.columnCount;
+      const rowHeight = aux.mainHeight / grid.rowCount;
+      for (const { key, rowIndex, keyIndex, column, columnSpan, rowSpan } of grid.cells) {
+        addCell(key, mainX + side + column * columnWidth, mainY + rowIndex * rowHeight,
+          columnSpan * columnWidth, rowSpan * rowHeight, false, `${themeKeyGroup}/${rowIndex + 1}/${keyIndex + 1}`);
+      }
+    } else {
+      let rowY = mainY;
+      rows.forEach((row, rowIndex) => {
+        const rowHeight = Math.max(1, Math.round(aux.mainHeight * percents[rowIndex] / 100));
+        const workRow = split ? duplicateMiddleKeyForPreview(row) : row;
+        const splitLayout = split ? resolveSplitRowLayout(workRow, gap, cfg.splitAlignHalves !== false, aux.keyAreaScale) : null;
+        const widths = splitLayout ? splitLayout.widths : resolveRegularRowWidths(workRow);
+        const total = widths.reduce((sum, value) => sum + value, 0) + (splitLayout?.gapFracRendered || 0);
+        let rowX = mainX + side + availableWidth * (1 - total) / 2;
+        workRow.forEach((key, index) => {
+          const slotWidth = availableWidth * widths[index];
+          const sourceIndex = Number.isInteger(key.__dupOf) ? key.__dupOf : row.indexOf(key);
+          addCell(key, rowX, rowY, slotWidth, rowHeight, false, `${themeKeyGroup}/${rowIndex + 1}/${sourceIndex + 1}`);
+          rowX += slotWidth;
+          if (splitLayout?.gapAfter === index) rowX += availableWidth * splitLayout.gapFracRendered;
+        });
+        rowY += rowHeight;
       });
-      rowY += rowHeight;
-    });
+    }
     if (auxConfig) {
       if (verticalAux) {
         const auxX = auxConfig.position === "left" ? canvasX : canvasX + mainWidth;
-        const model = resolveVerticalAuxBarPreview(auxConfig, auxKeys, rows.length, contentHeight);
-        if (state.previewComposing) {
-          const clipRect = { x: auxX, y: contentY, width: auxWidth, height: model.viewportHeight };
-          model.tabs.forEach((text, index) => {
-            const offsetY = index * model.tabHeight;
-            if (offsetY >= model.viewportHeight) return;
-            // 示例音节没有原配置键地址；保留自然项高度，由画布裁掉最后一项溢出。
-            addCell({ type: "MacroKey", label: text, displayText: text }, auxX, contentY + offsetY,
-              auxWidth, model.tabHeight, true, "", { auxSourceIndex: null, auxTabIndex: index, clipRect, icon: null });
-          });
-          if (model.pinnedPercent > 0) {
-            const slotHeight = contentHeight * model.pinnedPercent / 100;
-            const sourceIndex = model.lastIndex;
-            addCell(model.keys[sourceIndex], auxX, contentY + contentHeight - slotHeight, auxWidth, slotHeight,
-              true, `${themeKeyGroup}/aux/${sourceIndex + 1}`, { auxSourceIndex: sourceIndex });
-          }
+        const model = resolveVerticalAuxBarPreview(auxConfig, auxKeys, rows.length, contentHeight, percents.at(-1));
+        if (model.t9 || state.previewComposing) {
+          addT9AuxPreviewCells(model, addCell, auxX, contentY, auxWidth, themeKeyGroup);
         } else {
           let auxY = contentY;
           model.keys.forEach((key, sourceIndex) => {
@@ -12962,7 +13323,73 @@
     return DEFAULT_ICON_SVGS[slot] || `<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
   }
 
+  // Android IconScale 是本地绘制偏好，不属于图标主题、手机桥接或布局文件。
+  const iconPreviewSizePref = "f5a-editor-preview-icon-percent";
+  function normalizeIconPreviewPercent(raw) {
+    const value = Number(raw);
+    if (raw == null || raw === "" || !Number.isFinite(value)) return 100;
+    return Math.round(Math.min(160, Math.max(70, value)) / 5) * 5;
+  }
+  let iconPreviewPercent = 100;
+  try { iconPreviewPercent = normalizeIconPreviewPercent(localStorage.getItem(iconPreviewSizePref)); } catch (_) {}
+
+  // 图标主题先定尺寸，再仅缩放实际绘制。放大受可用空间约束，不压缩原主题。
+  function iconPreviewDrawScale(width, height, roomWidth, roomHeight, requested) {
+    if (requested <= 1) return requested;
+    if (!(width > 0 && height > 0)) return 1;
+    return Math.min(requested, Math.max(1, Math.min(roomWidth / width, roomHeight / height)));
+  }
+
+  function fitPreviewIconGraphics(root) {
+    const requested = iconPreviewPercent / 100;
+    const images = root.querySelectorAll(".layout-key-icon:not(.layout-key-icon-text), .kb-tb-mask, .kb-tb-img, .kb-tb-dot, .te-btn-icon");
+    const scales = Array.from(images, image => {
+      if (requested <= 1) return requested;
+      const parent = image.closest(".kb-tb-btn, .kb-tb-circle, .te-btn, .sym-pv-hotkey, .layout-key, button");
+      if (!parent) return 1;
+      const bounds = parent.getBoundingClientRect();
+      const rect = image.getBoundingClientRect();
+      const previous = Number(image.style.scale) || 1;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      return iconPreviewDrawScale(rect.width / previous, rect.height / previous,
+        2 * Math.min(cx - bounds.left, bounds.right - cx), 2 * Math.min(cy - bounds.top, bounds.bottom - cy), requested);
+    });
+    images.forEach((image, index) => { image.style.scale = scales[index] === 1 ? "" : String(scales[index]); });
+  }
+
+  let iconPreviewObserver = null;
+  function watchPreviewIconGraphics() {
+    const root = el("layout-preview");
+    if (!root) return;
+    iconPreviewObserver?.disconnect();
+    if (iconPreviewPercent !== 100 && typeof MutationObserver !== "undefined") {
+      // 普通按键、工具栏、文本编辑和符号面板分别重建节点；不监听自身写入的样式。
+      iconPreviewObserver ??= new MutationObserver(() => fitPreviewIconGraphics(root));
+      iconPreviewObserver.observe(root, { childList: true, subtree: true });
+    }
+    fitPreviewIconGraphics(root);
+  }
+
+  function syncIconPreviewSizeUi() {
+    const slider = el("icon-theme-preview-size");
+    const output = el("icon-theme-preview-value");
+    const reset = el("icon-theme-preview-reset");
+    if (slider) slider.value = String(iconPreviewPercent);
+    if (output) output.textContent = `${iconPreviewPercent}%`;
+    if (reset) reset.disabled = iconPreviewPercent === 100;
+  }
+
+  function setIconPreviewPercent(raw) {
+    iconPreviewPercent = normalizeIconPreviewPercent(raw);
+    syncIconPreviewSizeUi();
+    try { localStorage.setItem(iconPreviewSizePref, String(iconPreviewPercent)); } catch (_) {}
+    watchPreviewIconGraphics();
+    scheduleIconPreviewRefresh();
+  }
+
   function syncIconThemeMetadataUi() {
+    syncIconPreviewSizeUi();
     const theme = currentIconThemeEntry();
     const meta = normalizeIconThemeMetadata(theme || {});
     const editable = isCurrentIconThemeEditable();
@@ -12977,6 +13404,10 @@
   }
 
   function bindIconThemeMetadataUi() {
+    if (iconPreviewPercent !== 100) watchPreviewIconGraphics();
+    syncIconPreviewSizeUi();
+    el("icon-theme-preview-size")?.addEventListener("input", event => setIconPreviewPercent(event.target.value));
+    el("icon-theme-preview-reset")?.addEventListener("click", () => setIconPreviewPercent(100));
     for (const [id, field] of [["toolbar", "toolbarIconScale"], ["key", "keyIconScale"], ["space", "spaceIconScale"]]) {
       el("icon-theme-" + id + "-scale")?.addEventListener("change", event => {
         const theme = currentIconThemeEntry();
@@ -14287,9 +14718,10 @@
     return html ? `<div class="kb-tb-host kb-tb-host-status">${html}</div>` : "";
   }
 
-  function syncPreviewToolbarUi() {
+  function syncPreviewToolbarUi(editingGrid = null) {
     const symbolPanel = state.activeTab === "tab-symbols";
     const textEditor = state.selectedBase === TEXT_EDITOR_LAYOUT_NAME && state.activeTab !== "tab-symbols";
+    const allowSplit = !textEditor && !symbolPanel && !(editingGrid ?? !!resolveKeyboardPreviewSource().grid);
     const wide = el("preview-wide-key-icons");
     if (wide) { wide.checked = previewWideKeyIcons; wide.disabled = textEditor || symbolPanel; }
     syncAltLabelControls('pt', textEditor || symbolPanel);
@@ -14334,13 +14766,13 @@
     const gboard = el("pt-gboard-style");
     if (gboard) gboard.checked = !!state.themeAppSync.gboardStyle;
     const previewSplit = el("pt-split");
-    if (previewSplit) { previewSplit.checked = !textEditor && !!state.previewSplit; previewSplit.disabled = textEditor || symbolPanel; }
+    if (previewSplit) { previewSplit.checked = allowSplit && !!state.previewSplit; previewSplit.disabled = !allowSplit; }
     const composing = el("pt-composing");
     if (composing) { composing.checked = !textEditor && !!state.previewComposing; composing.disabled = textEditor || symbolPanel; }
     const shift = el("pt-shift");
     if (shift) { shift.checked = !textEditor && !!state.previewShift; shift.disabled = textEditor || symbolPanel; }
     const splitGap = el("pt-split-gap");
-    const splitControlsEnabled = !textEditor && !symbolPanel && !!state.previewSplit;
+    const splitControlsEnabled = allowSplit && !!state.previewSplit;
     if (splitGap) {
       splitGap.value = Math.round(Number(state.themeAppSync.splitGapPercent) || 20);
       splitGap.disabled = !splitControlsEnabled;
@@ -14787,9 +15219,16 @@
       layoutWorkspace = window.createLayoutWorkspace({
         el, state, getRows, keyTypeCapabilities, keyTypeLabel, editorKeyLabel,
         showSwipeMenu, equalLayoutValue,
-        normalizeRowHeightKey, normalizeDraftForSaveByAppRules, setSplitRowDisabled,
+        normalizeRowHeightKey, setSplitRowDisabled, resolveEditingGrid, populateKeyIconSlotOptions,
+        macroEditActions, macroEditActionLabels, macroAppActions, macroAppActionLabels, macroFcitxKeys,
+        keyColorFields, themeColorTokens, monetResourceIds, parseColorValue, toArgbHex,
+        numpadSymOptions, switchTargetOptions, allEntryKeys, popupKeyReference,
+        popupNames: () => {
+          try { return window.F5aPopupProfiles.keyNames(normalizePopupEntries(state.popupEntries)); }
+          catch (_) { return []; }
+        },
         sync: syncLayoutUiFromState, openAdvanced: openKeyEditorDialog, renderPreview: renderLayoutPreview,
-        hasSplitRows: () => !!getVariantRows(state.selectedBase, state.selectedSubmode)
+        hasSplitRows: () => resolveKeyboardPreviewSource().previewingVariant
       });
       renderLayoutPreview();
     }

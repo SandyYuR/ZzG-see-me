@@ -4152,3 +4152,24 @@ html.site-light .sym-entry.selected {
   .popup-entry-row { grid-template-columns: 48px minmax(0, 1fr) 32px; }
   .popup-entry-actions { grid-column: 2 / -1; justify-content: flex-end; }
 }
+
+/* 独立 T9 辅助栏。只滚动符号/音节，底部功能键始终留在栏内。 */
+#layout-aux-bar-dialog [hidden] { display: none; }
+#layout-aux-bar-dialog .form-inline input[type="range"] { flex: 1 1 0; min-width: 0; }
+#layout-aux-bar-dialog label.dimmed { opacity: .55; }
+#layout-aux-bar-t9 textarea { width: 100%; min-height: 6em; box-sizing: border-box; resize: vertical; }
+#layout-aux-bar-t9 summary { cursor: pointer; }
+#layout-aux-bar-t9 .aux-t9-color-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; margin-top: 8px; }
+#layout-aux-bar-t9 .aux-t9-color-pair label { display: grid; gap: 4px; min-width: 0; }
+#layout-aux-bar-t9 .aux-t9-color-pair input { width: 100%; min-width: 0; box-sizing: border-box; }
+.aux-bar-preview .aux-bar-t9-list {
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  margin: var(--preview-key-vgap, 0px) var(--preview-key-hgap, 0px);
+  width: auto; border-radius: var(--preview-key-radius, 6px);
+  background: var(--aux-fill); box-shadow: var(--aux-shadow);
+}
+.aux-bar-preview .aux-bar-t9-list::-webkit-scrollbar { display: none; }
+.aux-bar-preview .aux-bar-t9-list .layout-key { box-shadow: none; background: transparent; border: none; }
+@media (max-width: 480px) {
+  #layout-aux-bar-t9 .aux-t9-color-pair { grid-template-columns: minmax(0, 1fr); }
+}

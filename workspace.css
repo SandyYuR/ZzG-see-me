@@ -135,3 +135,23 @@ html .preview-layout-tabs button[aria-pressed="true"] { background: var(--accent
   .inspector-context { max-height: 64px; }
   .inspector-draft-status { max-height: 12dvh; overflow-y: auto; }
 }
+
+/* Inline controls stay in the scrolling inspector, above the fixed draft actions. */
+.inspector-body [hidden] { display: none !important; }
+#inspector-type { margin: 0 0 0 6px; font-weight: normal; }
+.inspector-body :is(input, select, textarea) { min-width: 0; width: 100%; min-height: 34px; margin: 0; padding: 6px 8px; box-sizing: border-box; font: inherit; font-size: 13px; }
+.inspector-body textarea { resize: vertical; line-height: 1.45; }
+.inspector-body :is(label, .inspector-parameter) { min-width: 0; font-size: 12px; }
+.inspector-slot, .inspector-color-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px 8px; align-items: end; margin-top: 8px; }
+.inspector-slot > label, .inspector-color-row label { display: grid; gap: 4px; }
+.inspector-parameter { align-self: end; color: var(--text-dim); overflow-wrap: anywhere; }
+.inspector-parameter > textarea { display: block; }
+.inspector-slot > .inspector-hint { grid-column: 1 / -1; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; }
+.inspector-slot + .inspector-slot { border-top: 1px solid var(--border); padding-top: 8px; }
+.inspector-fields > label.wide { grid-column: 1 / -1; }
+#inspector-grid .inspector-fields { grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 8px; }
+@media (max-width: 640px) {
+  #inspector-basic > .inspector-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .inspector-body :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  #layout-rows .layout-row-editor :is(.row-settings, .row-add-key, .row-copy, .row-delete, .row-swipe-menu, .row-drag-handle) { min-width: 44px; min-height: 44px; }
+}

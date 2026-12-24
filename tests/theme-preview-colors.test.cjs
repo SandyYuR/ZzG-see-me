@@ -49,3 +49,25 @@ test('main, hint, icon, space and backspace colors follow independent theme role
   assert.equal(explicit.textCss, 'rgba(0, 0, 0, 0)');
   assert.equal(explicit.iconCss, explicit.textCss);
 });
+
+test('editing grid fallback ink contrasts with a fixed fill without overriding explicit colors', () => {
+  const { api, theme } = custom();
+  api.state.themeAppSync.borderEnabled = true;
+  theme.colors.keyTextColor = theme.colors.keyIconColor = '#FFF8F8F8';
+  const key = { type: 'NumPadKey', column: 0, columnSpan: 6, rowSpan: 3, backgroundColor: -1 };
+  const colors = data => api.resolvePreviewColorsForKey(data);
+  const white = colors({ ...key, textColor: -1 }).textCss;
+  const black = colors({ ...key, textColor: -16777216 }).textCss;
+  assert.notEqual(white, black);
+  assert.equal(colors(key).textCss, black);
+  assert.equal(colors(key).iconCss, black);
+  assert.equal(colors({ ...key, textColor: 0 }).textCss, colors({ textColor: 0 }).textCss);
+  assert.equal(colors({ ...key, textColorMonet: 'theme:keyTextColor' }).textCss, colors({}).textCss);
+  assert.equal(colors({ ...key, column: undefined }).textCss, colors({}).textCss);
+  assert.equal(colors({ ...key, backgroundColor: 0 }).textCss, colors({}).textCss);
+  assert.equal(colors({ ...key, backgroundColor: -16777216 }).textCss, colors({}).textCss);
+  theme.colors.keyTextColor = theme.colors.keyIconColor = '#FF121212';
+  assert.equal(colors({ ...key, backgroundColor: -16777216 }).textCss, white);
+  assert.equal(colors(key).textCss, colors({}).textCss);
+  assert.equal(Object.hasOwn(key, 'textColor'), false);
+});

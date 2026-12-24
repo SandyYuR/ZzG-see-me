@@ -345,8 +345,8 @@ test('合成预览独立颜色使用覆盖设置，外观类型仍沿用基础�
   r.state.layout = layout('Q'); r.state.selectedBase = 'default'; r.state.selectedSubmode = 'default';
   const config = { position: 'left', sizePercent: 15 };
   const withoutPin = r.buildAuxBarPreviewHtml(config, [base], '', r.state.themeAppSync);
-  assert.doesNotMatch(withoutPin, />Esc<\/span>/, '合成音节存在且未固定末键时隐藏自定义辅助键');
-  const html = r.buildAuxBarPreviewHtml({ ...config, pinLastKey: true }, [base], '', r.state.themeAppSync);
+  assert.doesNotMatch(withoutPin, />Esc<\/span>/, '合成音节存在且未启用 T9 时隐藏自定义辅助键');
+  const html = r.buildAuxBarPreviewHtml({ ...config, pinLastKey: true, t9: { keys: [base] } }, [base], '', r.state.themeAppSync);
   assert.match(html, />Esc<\/span>/); assert.doesNotMatch(html, />\?123<\/span>/);
 });
 
@@ -659,7 +659,7 @@ test('Canvas 真实绘制入口使用合成覆盖和辅助键，跳过占位键�
   assert.equal(calls.some(call => call[0] === 'fillText' && call[1] === '不可见'), false);
 });
 
-test('Canvas 合成辅助栏裁切分数音节并保留固定末键，不绘制隐藏自定义键', async () => {
+test('Canvas 合成辅助栏裁切分数音节并保留独立 T9 功能键，不绘制隐藏自定义键', async () => {
   const r = loadApp();
   const calls = [];
   const ctx = new Proxy({ measureText: text => ({ width: String(text).length * 8 }) }, {
@@ -670,7 +670,7 @@ test('Canvas 合成辅助栏裁切分数音节并保留固定末键，不绘制�
   r.state.layout = { rime: {
     default: [[{ type: 'MacroKey', label: '主' }], [{ type: 'SpaceKey' }]],
     __meta__: { keyboard_height_percent: 40, aux_bar: { position: 'left', size_percent: 20, tab_visible_count: 6.5, pin_last_key: true,
-      keys: [{ type: 'MacroKey', label: '隐藏' }, { type: 'MacroKey', label: '固定', rowHeightPercent: 80 }] } },
+      keys: [{ type: 'MacroKey', label: '隐藏' }], t9: { keys: [{ type: 'MacroKey', label: '固定', rowHeightPercent: 80 }] } } },
   } };
   const geometry = r.resolveCanvasPreviewGeometry(380);
   const tabs = geometry.keys.filter(cell => cell.auxTabIndex != null);
@@ -681,8 +681,8 @@ test('Canvas 合成辅助栏裁切分数音节并保留固定末键，不绘制�
   assert.ok(labels.includes('固定') && labels.includes('ni'));
   assert.equal(labels.includes('隐藏'), false);
   const clips = calls.filter(call => call[0] === 'rect' && call[1] === clip.x && call[2] === clip.y && call[3] === clip.width && call[4] === clip.height);
-  assert.equal(clips.length, tabs.length, '每个音节按共享的音节视口裁切');
-  assert.equal(calls.filter(call => call[0] === 'save').length, calls.filter(call => call[0] === 'restore').length, '裁切作用域不得泄漏到固定末键');
+  assert.equal(clips.length, tabs.length + 1, '底色和各音节按共享的音节视口裁切');
+  assert.equal(calls.filter(call => call[0] === 'save').length, calls.filter(call => call[0] === 'restore').length, '裁切作用域不得泄漏到T9 功能键');
 });
 
 test('原生四项副标签偏好控制方向/侧边/主字符位置，圆点提示不改变原生模型或原文', () => {

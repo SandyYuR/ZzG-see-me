@@ -24,32 +24,34 @@ test('预置生成物与 app 内置资源逐字段一致(gen-presets --verify)',
   });
   const summary = JSON.parse(out);
   assert.deepEqual(summary.diffs, [], '生成物与源存在差异');
-  assert.equal(summary.themes, 10);
-  assert.equal(summary.iconThemes, 5);
+  assert.equal(summary.themes, 6);
+  assert.equal(summary.iconThemes, 4);
+  assert.deepEqual(summary.iconKeys, [71, 129, 46, 39]);
   assert.equal(summary.themeTokens, 21);
 });
 
-test('运行时主题目录 = 9 个本地预设 + 10 个 app 内置', () => {
+test('运行时主题目录 = 9 个本地预设 + 6 个 app 内置', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog;
-  assert.equal(catalog.length, 19, `主题目录应为 19 项,实际 ${catalog.length}`);
+  assert.equal(catalog.length, 15, `主题目录应为 15 项,实际 ${catalog.length}`);
   const appItems = catalog.filter((t) => t.id.startsWith('app-'));
-  assert.equal(appItems.length, 10, 'app 内置主题应为 10 项');
+  assert.deepEqual(Array.from(appItems, t => t.name), [
+    'GitHub Dark Dim', 'Industrial Orange Light', 'isGboard', 'Sage Journey', '森林集·write', '长日将烬'
+  ]);
   appItems.forEach((t) => assert.equal(t.builtin, true, `${t.name} 应为内置(不可编辑)`));
   // 本地预设未被替换,仍全部在册
   ['MaterialLight', 'MaterialDark', 'PixelLight', 'PixelDark', 'NordLight', 'NordDark', 'DeepBlue', 'Monokai', 'AMOLEDBlack']
     .forEach((name) => assert.ok(catalog.some((t) => t.name === name), `本地预设 ${name} 丢失`));
 });
 
-test('运行时图标主题目录 = 1 个空壳 + 5 个 app 内置', () => {
+test('运行时图标主题目录 = 1 个空壳 + 4 个 app 内置', () => {
   const { api } = loadApp();
   const catalog = api.state.iconThemeCatalog;
-  assert.equal(catalog.length, 6, `图标主题目录应为 6 项,实际 ${catalog.length}`);
+  assert.equal(catalog.length, 5, `图标主题目录应为 5 项,实际 ${catalog.length}`);
   const appItems = catalog.filter((t) => t.id.startsWith('app-icon-'));
-  assert.equal(appItems.length, 5);
-  // vm 沙箱里造出来的数组与本地数组不同 realm,deepEqual 会假失败,故按 JSON 比
-  assert.equal(JSON.stringify(appItems.map((t) => t.name)), JSON.stringify(['无题', '普蓝', '水彩', '谷歌', '长日将烬']));
+  assert.deepEqual(Array.from(appItems, t => t.name), ['普蓝', '水彩', '谷歌', '长日将烬']);
   appItems.forEach((t) => {
+    assert.equal(t.builtin, true, `${t.name} 应为内置(不可编辑)`);
     assert.ok(Object.keys(t.icons).length > 0, `${t.name} 应带图标字典`);
     assert.ok(typeof t.thumbnailSvg === 'string' && t.thumbnailSvg.length > 0, `${t.name} 应带缩略图 SVG`);
   });
@@ -70,7 +72,7 @@ test('app 内置主题的 21 个 token 色值与源 JSON 全等', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog.filter((t) => t.id.startsWith('app-'));
   const source = read('data/theme-presets.json');
-  assert.equal(source.length, 10);
+  assert.equal(source.length, 6);
   source.forEach((src) => {
     const got = catalog.find((t) => t.name === src.name);
     assert.ok(got, `运行时缺少主题 ${src.name}`);

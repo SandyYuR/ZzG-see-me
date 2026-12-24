@@ -1,17 +1,18 @@
 /* 按键图标槽位：目录、自动推断、预览与颜色字面量。
- * 对照 app 的 IconTheme.ALL_SLOTS（132）与 ColorLiteral.kt 的解析规则。 */
+ * 对照 app 的 IconTheme.ALL_SLOTS（136）与 ColorLiteral.kt 的解析规则。 */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./dom-app-harness.cjs');
 
-test('图标槽位目录覆盖 app 的 132 个槽位', () => {
+test('图标槽位目录覆盖 app 的 136 个槽位', () => {
   const { api } = loadApp();
   const all = api.iconThemeSlotsAll;
-  assert.equal(all.length, 132);
-  assert.equal(new Set(all).size, 132, '槽位不能重复');
-  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 132);
-  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([33, 12, 26, 20, 33, 8]));
-  for (const slot of ['keys.letter.q', 'keys.numpad.add', 'text_editor.layout', 'toolbar.split_keyboard', 'system.clipboard_search']) {
+  assert.equal(all.length, 136);
+  assert.equal(new Set(all).size, 136, '槽位不能重复');
+  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 136);
+  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([33, 12, 26, 20, 37, 8]));
+  for (const slot of ['keys.letter.q', 'keys.numpad.add', 'text_editor.layout', 'toolbar.split_keyboard',
+      'toolbar.text_processing', 'toolbar.js_app.zdic_lookup', 'toolbar.js_app.baidu_baike', 'toolbar.js_app.today', 'system.clipboard_search']) {
     assert.ok(all.includes(slot), `缺少槽位 ${slot}`);
   }
   assert.equal(api.iconThemeSlotSupportsText('toolbar.undo'), true);
@@ -80,12 +81,12 @@ test('预览按当前图标主题渲染 mask / img / 文本', () => {
   assert.match(html, /layout-key-icon-text/);
 });
 
-test('图标主题面板渲染全部 132 个槽位并支持筛选', () => {
+test('图标主题面板渲染全部 136 个槽位并支持筛选', () => {
   const { api, doc } = loadApp();
   api.renderIconThemeSlots();
   const root = doc.getElementById('icon-theme-slots');
-  assert.equal(root.querySelectorAll('.icon-slot-row').length, 132);
-  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /132/);
+  assert.equal(root.querySelectorAll('.icon-slot-row').length, 136);
+  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /136/);
   api.state.iconThemeSlotFilter = 'letter.q';
   api.renderIconThemeSlots();
   assert.equal(root.querySelectorAll('.icon-slot-row').length, 1);
@@ -111,6 +112,88 @@ test('颜色字面量支持 #RGB/#ARGB/#RRGGBB/#AARRGGBB', () => {
   assert.throws(() => parse('abc'), /颜色必须是整数/);
 });
 
+
+test('全局图标大小独立于只读主题与文件倍率，重置不改主题和分类', () => {
+  const { api, doc, storage } = loadApp();
+  const theme = api.currentIconThemeEntry();
+  assert.ok(theme.builtin);
+  const before = JSON.stringify(theme);
+  api.bindIconThemeMetadataUi();
+  const size = doc.getElementById('icon-theme-preview-size');
+  const readout = doc.getElementById('icon-theme-preview-value');
+  const reset = doc.getElementById('icon-theme-preview-reset');
+  assert.equal(size.value, '100');
+  assert.equal(reset.disabled, true);
+  for (const [input, expected] of [[5, 70], [103, 105], [300, 160]]) {
+    size.value = String(input);
+    size.dispatch('input');
+    assert.equal(readout.textContent, `${expected}%`);
+    assert.equal(size.value, String(expected));
+    assert.equal(storage.get('f5a-editor-preview-icon-percent'), String(expected));
+    assert.equal(reset.disabled, false);
+  }
+  assert.equal(JSON.stringify(theme), before);
+  reset.click();
+  assert.equal(size.value, '100');
+  assert.equal(readout.textContent, '100%');
+  assert.equal(reset.disabled, true);
+  assert.equal(storage.get('f5a-editor-preview-icon-percent'), '100');
+  assert.equal(JSON.stringify(theme), before);
+});
+
+test('普通图标按偏移后的可用空间放大，重置不改变主题倍率和分类', () => {
+  const { api, doc } = loadApp();
+  const theme = api.currentIconThemeEntry();
+  Object.assign(theme, { keyIconScale: 0.75, toolbarIconScale: 1.25, spaceIconScale: 1.5, disabledCategories: ['future'] });
+  const file = JSON.stringify(api.serializeIconThemeMetadata(theme, true));
+  const box = { getBoundingClientRect: () => ({left: 0, top: 0, right: 40, bottom: 40}) };
+  const image = {
+    style: { transform: 'scale(1.25)' }, closest: () => box,
+    getBoundingClientRect() {
+      const size = 20 * (Number(this.style.scale) || 1);
+      return { left: 12 - size / 2, top: 20 - size / 2, width: size, height: size };
+    }
+  };
+  doc.getElementById('layout-preview').querySelectorAll = () => [image];
+  api.bindIconThemeMetadataUi();
+  const slider = doc.getElementById('icon-theme-preview-size');
+  for (const [percent, expected] of [[160, '1.2'], [150, '1.2'], [70, '0.7']]) {
+    slider.value = String(percent);
+    slider.dispatch('input');
+    assert.equal(image.style.scale, expected);
+    assert.equal(image.style.transform, 'scale(1.25)');
+  }
+  doc.getElementById('icon-theme-preview-reset').click();
+  assert.equal(image.style.scale, '');
+  assert.equal(api.iconThemeScaleForSlot('keys.space'), 1.5);
+  assert.equal(JSON.stringify(api.serializeIconThemeMetadata(theme, true)), file);
+});
+
+test('主区字母共享最窄共键的放大上限，独立空格、辅助区和缓存不受牵连', async () => {
+  const { api, doc } = loadApp();
+  api.bindIconThemeMetadataUi();
+  const slider = doc.getElementById('icon-theme-preview-size');
+  const source = Object.freeze({ width: 20, height: 20, fittingSize: 20 });
+  const entries = [
+    { isLetter: true, geometry: {size: 20, available: 24} },
+    { isLetter: true, geometry: {size: 20, available: 48} },
+    { isLetter: true, auxiliary: true, geometry: {size: 20, available: 48} },
+    { geometry: {size: 20, available: 18}, iconScale: 2 },
+    { geometry: {size: 20, available: 48, availableHeight: 26} }
+  ];
+  for (const [percent, expected] of [[160, [1.2, 1.2, 1.6, 1, 1.3]], [70, [0.7, 0.7, 0.7, 0.7, 0.7]]]) {
+    slider.value = String(percent);
+    slider.dispatch('input');
+    const batch = await api.prepareKeyFaceBatch(entries, async () => source);
+    assert.deepEqual(Array.from(batch, item => item.face.drawScale), expected);
+    assert.ok(batch.every(item => item.face.width === 20 && item.face.height === 20));
+    assert.equal(batch[3].iconScale, 2);
+    assert.equal(source.drawScale, undefined);
+  }
+  doc.getElementById('icon-theme-preview-reset').click();
+  const original = await api.prepareKeyFaceBatch(entries, async () => source);
+  assert.ok(original.every(item => item.face === source));
+});
 
 test('新版图标元数据保留三种倍率、禁用分类及未知字段，文件用snake_case', () => {
   const {api} = loadApp();

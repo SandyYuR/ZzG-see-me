@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
   <title>中州鹅 - Rime 键盘可视化编辑器</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2026112104">
-  <link rel="stylesheet" href="./style.css?v=2026121602">
-  <link rel="stylesheet" href="./workspace.css?v=2026112902">
+  <link rel="stylesheet" href="./style.css?v=2026122401">
+  <link rel="stylesheet" href="./workspace.css?v=2026122401">
 </head>
 <body>
   <header class="topbar">
@@ -123,18 +123,47 @@
       <form id="inspector-form" hidden>
         <div class="inspector-body">
         <div class="inspector-context"><strong id="inspector-key-name"></strong><span id="inspector-key-position"></span><div class="inspector-navigation"><button type="button" id="inspector-prev" class="mini-button">← 上一键</button><button type="button" id="inspector-next" class="mini-button">下一键 →</button><button type="button" id="inspector-swipe-menu" class="mini-button" aria-label="按键操作" aria-haspopup="dialog" aria-controls="layout-swipe-menu">⋯</button></div></div>
-          <details class="card" open id="inspector-basic"><summary>基本属性</summary><p id="inspector-type" class="inspector-type"></p><div class="inspector-fields">
-            <label>主字符<input id="inspector-main" type="text" autocomplete="off"></label>
-            <label>副字符<input id="inspector-alt" type="text" autocomplete="off"></label>
-            <label>标签<input id="inspector-label" type="text" autocomplete="off"></label>
-          </div></details>
-          <details class="card" open id="inspector-size"><summary>显示与尺寸</summary><div class="inspector-fields">
-            <label>显示文本<input id="inspector-display" type="text" autocomplete="off" placeholder="跟随主字符"></label>
-            <label>图标槽位<input id="inspector-icon-slot" type="text" list="layout-key-icon-slot-options" autocomplete="off" placeholder="留空自动"></label>
-            <label>宽度权重<input id="inspector-weight" type="number" min="0" max="1" step="any" placeholder="自动"></label>
-            <label>行高 %<input id="inspector-row-height" type="number" min="1" max="100" step="any" placeholder="自动"></label>
-          </div><p class="inspector-note">留空使用默认值。修改先显示在预览中，点击应用后写入布局。</p></details>
-          <details class="card" id="inspector-more"><summary>完整编辑</summary><p class="inspector-note">按键类型、滑动事件、宏、颜色与合成态</p><button type="button" id="inspector-advanced">打开完整编辑…</button></details>
+          <details class="card" open id="inspector-basic">
+            <summary>键面与尺寸 <span id="inspector-type" class="inspector-type"></span></summary>
+            <div class="inspector-fields">
+              <label>主字符<input id="inspector-main" type="text" autocomplete="off"></label>
+              <label>副字符<input id="inspector-alt" type="text" autocomplete="off"></label>
+              <label>标签<input id="inspector-label" type="text" autocomplete="off"></label>
+              <label class="wide">显示文本<input id="inspector-display" type="text" autocomplete="off" placeholder="跟随按键"></label>
+              <label>切换目标<select id="inspector-target"></select></label>
+              <label>键码 sym<input id="inspector-sym" list="inspector-syms" placeholder="保留原键码" autocomplete="off"></label>
+              <label class="wide">图标槽位<input id="inspector-icon-slot" type="text" list="layout-key-icon-slot-options" autocomplete="off" placeholder="留空自动"></label>
+              <label>宽度权重<input id="inspector-weight" type="number" min="0" max="1" step="any" placeholder="自动"></label>
+              <label>行高 %<input id="inspector-row-height" type="number" min="1" max="100" step="any" placeholder="自动"></label>
+              <label>占位键背景<select id="inspector-transparent"><option value="">默认</option><option value="true">透明</option><option value="false">显示</option></select></label>
+            </div>
+            <p id="inspector-map" class="inspector-note" hidden>显示文本按方案设置，已保留映射。可在完整编辑中修改。</p>
+            <div id="inspector-grid" hidden>
+              <div class="inspector-fields">
+                <label>起始列（从 0）<input id="inspector-column" type="number" min="0" max="127" step="1"></label>
+                <label>跨列<input id="inspector-columnSpan" type="number" min="1" max="128" step="1" placeholder="1"></label>
+                <label>跨行<input id="inspector-rowSpan" type="number" min="1" max="32" step="1" placeholder="1"></label>
+              </div>
+              <p class="inspector-note">文本编辑网格按列和跨行排布，不使用普通键宽与行高。</p>
+            </div>
+            <div id="inspector-slot-tap" class="inspector-slot"><label>点击</label></div>
+          </details>
+          <details class="card" id="inspector-gestures" open>
+            <summary>滑动与长按</summary>
+            <div id="inspector-slot-swipeUp" class="inspector-slot"><label>上滑</label></div>
+            <div id="inspector-slot-swipeDown" class="inspector-slot"><label>下滑</label></div>
+            <div id="inspector-slot-swipe" class="inspector-slot"><label>滑动</label></div>
+            <p class="inspector-note" id="inspector-legacy" hidden>原布局只设了一个滑动方向。用按键菜单的「互换上下滑」指定原方向，或在完整编辑中设置双向动作。</p>
+            <div id="inspector-slot-longPress" class="inspector-slot"><label>长按</label></div>
+          </details>
+          <details class="card" id="inspector-colors"><summary>按键配色</summary>
+            <div id="inspector-color-list"></div>
+            <p class="inspector-note">引用优先，静态色作为回退。可输入 #AARRGGBB，清空两项跟随主题。</p>
+          </details>
+          <datalist id="inspector-syms"></datalist><datalist id="inspector-codes"></datalist>
+          <datalist id="inspector-apps"></datalist><datalist id="inspector-layers"></datalist>
+          <datalist id="inspector-refs"></datalist><datalist id="inspector-popups"></datalist>
+          <details class="card" id="inspector-more"><summary>完整编辑</summary><p class="inspector-note">更换键型、编辑多步宏、按方案显示或设置合成态。</p><button type="button" id="inspector-advanced">打开完整编辑…</button></details>
           <details class="card" id="inspector-position"><summary>调整位置</summary><div class="inspector-move"><button type="button" id="inspector-left">← 左移</button><button type="button" id="inspector-right">右移 →</button></div><p class="inspector-note">移动随应用一起保存，也可取消。</p><div class="inspector-key-actions"><button type="button" id="inspector-duplicate">复制按键</button><button type="button" id="inspector-delete" class="danger">删除按键</button></div></details>
         </div>
         <div id="inspector-status" class="status inspector-draft-status" role="status" aria-live="polite"></div>
@@ -463,6 +492,13 @@
           </div>
           <div id="icon-theme-list" class="theme-list"></div>
           <div id="icon-theme-editor-status" class="status"></div>
+          <div class="toolbar" id="icon-theme-preview-settings">
+            <label for="icon-theme-preview-size">预览图标大小</label>
+            <input id="icon-theme-preview-size" type="range" min="70" max="160" step="5" value="100" aria-describedby="icon-theme-preview-note">
+            <output id="icon-theme-preview-value" for="icon-theme-preview-size">100%</output>
+            <button type="button" id="icon-theme-preview-reset" class="btn" disabled>重置大小</button>
+            <span class="hint" id="icon-theme-preview-note">仅保存在本浏览器，不写入图标主题或手机设置。</span>
+          </div>
           <div class="toolbar" id="icon-theme-settings">
             <label>工具栏图标 <input id="icon-theme-toolbar-scale" class="mini-input" type="number" min="25" max="200" step="5" value="100">%</label>
             <label>按键图标 <input id="icon-theme-key-scale" class="mini-input" type="number" min="25" max="200" step="5" value="100">%</label>
@@ -937,21 +973,52 @@
         <span id="layout-aux-bar-size-value" class="status">15%</span>
       </div>
       <div class="form-row form-inline">
-        <label for="layout-aux-bar-tab-count" id="layout-aux-bar-tab-count-label">可见音节数</label>
+        <label for="layout-aux-bar-filter">候选筛选</label>
+        <select id="layout-aux-bar-filter"><option value="pinyin">拼音</option><option value="stroke">笔画</option></select>
+        <span class="status">按子布局保存，笔画预览固定五项。</span>
+      </div>
+      <div class="form-row form-inline" id="layout-aux-bar-count-row">
+        <label for="layout-aux-bar-tab-count" id="layout-aux-bar-tab-count-label">可见项数</label>
         <input id="layout-aux-bar-tab-count" type="range" min="3" max="9" step="0.5" value="6.5" aria-describedby="layout-aux-bar-vertical-hint">
         <span id="layout-aux-bar-tab-count-value" class="status">6.5</span>
       </div>
       <div class="form-row">
-        <label id="layout-aux-bar-pin-last-key-label"><input id="layout-aux-bar-pin-last-key" type="checkbox"> 合成时固定显示最后一个辅助键</label>
-        <div id="layout-aux-bar-vertical-hint" class="status">仅左右栏生效。切换到“合成中”预览可查看音节数量和末键固定效果；小数部分显示下一音节的一部分。</div>
+        <label id="layout-aux-bar-pin-last-key-label"><input id="layout-aux-bar-pin-last-key" type="checkbox"> 启用 T9 辅助栏</label>
+        <div id="layout-aux-bar-vertical-hint" class="status">仅左右栏启用 T9。上部显示符号，合成时预览示例音节；下部显示独立功能键。切换模式会保留两组按键。</div>
+      </div>
+      <div id="layout-aux-bar-t9" hidden>
+        <div class="form-row">
+          <label for="layout-aux-bar-t9-symbols">T9 符号（每行一项，允许重复和多字符，留空表示不显示符号）</label>
+          <textarea id="layout-aux-bar-t9-symbols" rows="5" spellcheck="false"></textarea>
+          <button id="layout-aux-bar-t9-defaults" type="button">恢复默认符号</button>
+        </div>
+        <details class="form-row">
+          <summary>符号和音节颜色</summary>
+          <div class="status">静态色填 #AARRGGBB 或有符号整数，0 表示透明。引用优先，无法解析时回退到静态色，再跟随主题。网页不解析 Android Monet 资源。</div>
+          <div id="layout-aux-bar-t9-colors">
+            <div class="aux-t9-color-pair">
+              <label>背景色<input id="layout-aux-bar-t9-background" type="text" placeholder="跟随主题" spellcheck="false"></label>
+              <label>背景色引用<input id="layout-aux-bar-t9-background-ref" list="layout-aux-bar-t9-refs" type="text" placeholder="主题或 Monet 资源" spellcheck="false"></label>
+            </div>
+            <div class="aux-t9-color-pair">
+              <label>文字色<input id="layout-aux-bar-t9-text" type="text" placeholder="跟随主题" spellcheck="false"></label>
+              <label>文字色引用<input id="layout-aux-bar-t9-text-ref" list="layout-aux-bar-t9-refs" type="text" placeholder="主题或 Monet 资源" spellcheck="false"></label>
+            </div>
+            <div class="aux-t9-color-pair">
+              <label>阴影色<input id="layout-aux-bar-t9-shadow" type="text" placeholder="跟随主题" spellcheck="false"></label>
+              <label>阴影色引用<input id="layout-aux-bar-t9-shadow-ref" list="layout-aux-bar-t9-refs" type="text" placeholder="主题或 Monet 资源" spellcheck="false"></label>
+            </div>
+          </div>
+          <datalist id="layout-aux-bar-t9-refs"></datalist>
+        </details>
       </div>
       <div class="form-row">
         <div id="layout-aux-bar-keys-section">
-          <label>辅助栏按键（无标签页时显示，点击编辑，右键删除）</label>
+          <label id="layout-aux-bar-keys-title">普通辅助栏按键</label>
           <div id="layout-aux-bar-key-list" class="chip-list aux-bar-key-list"></div>
           <div id="layout-aux-bar-keys-empty" class="status">暂无辅助栏按键，点击 + 添加。</div>
         </div>
-        <div id="layout-aux-bar-keys-hint" class="status" hidden>预编辑上方模式：辅助栏内容显示在预编辑区上方，由运行时的候选标签页决定。</div>
+        <div id="layout-aux-bar-keys-hint" class="status" hidden>选择位置后可编辑辅助栏按键。</div>
       </div>
       <div class="status" id="layout-aux-bar-status"></div>
       <div class="toolbar dialog-toolbar">
@@ -1093,7 +1160,7 @@
   <script src="./js/jscolor/jscolor.js?v=20260520113600"></script>
   <script src="./js/key-editor-bindings.js?v=2026112902"></script>
   <script src="./js/draft-assets.js?v=2026120801"></script>
-  <script src="./js/builtin-presets.js?v=2026121601"></script>
+  <script src="./js/builtin-presets.js?v=2026122401"></script>
   <script src="./js/symbol-data.js?v=2026121601"></script>
   <script src="./js/symbol-panel.js?v=2026120801"></script>
   <script src="./js/symbol-preview.js?v=2026120801"></script>
@@ -1101,10 +1168,10 @@
   <script src="./js/toolbar-preview.js?v=2026121602"></script>
   <script src="./js/popup-profiles.js?v=2026121601"></script>
   <script src="./js/preview-ripple.js?v=2026112902"></script>
-  <script src="./js/layout-workspace.js?v=2026112902"></script>
+  <script src="./js/layout-workspace.js?v=2026122401"></script>
   <script src="./js/theme-surface-preview.js?v=2026120801"></script>
   <script src="./js/theme-preview-bindings.js?v=2026120801"></script>
-  <script src="./js/app.js?v=2026121602"></script>
+  <script src="./js/app.js?v=2026122401"></script>
   <dialog id="preview-toolbar-folder-dialog" class="editor-dialog">
     <h3 id="preview-toolbar-folder-title">工具栏文件夹</h3>
     <p id="preview-toolbar-folder-note" class="status"></p>

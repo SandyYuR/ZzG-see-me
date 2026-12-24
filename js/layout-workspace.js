@@ -4,7 +4,7 @@
   // Unapplied edits are kept outside state.layout and its undo/export snapshots.
   window.createLayoutWorkspace = function (deps) {
     const { el, state, getRows, keyTypeCapabilities, keyTypeLabel, editorKeyLabel,
-      normalizeRowHeightKey, normalizeDraftForSaveByAppRules, setSplitRowDisabled,
+      normalizeRowHeightKey, setSplitRowDisabled,
       sync, openAdvanced, renderPreview } = deps;
     const clone = value => JSON.parse(JSON.stringify(value));
     const storageKey = "f5a-workspace-key-drafts-v2";
@@ -12,7 +12,9 @@
     const inspector = el("key-inspector");
     const fields = { main: "inspector-main", alt: "inspector-alt", label: "inspector-label",
       displayText: "inspector-display", iconSlot: "inspector-icon-slot",
-      weight: "inspector-weight", rowHeightPercent: "inspector-row-height" };
+      weight: "inspector-weight", rowHeightPercent: "inspector-row-height", subLabel: "inspector-target",
+      sym: "inspector-sym", transparent: "inspector-transparent", column: "inspector-column",
+      columnSpan: "inspector-columnSpan", rowSpan: "inspector-rowSpan" };
     let session = null;
     let drafts = {};
     let leaving = null;
@@ -22,7 +24,8 @@
     const contextKey = () => JSON.stringify([state.selectedBase, state.selectedSubmode, !!state.editingSplit]);
     const sessionKey = s => `${s.context}:${s.row}:${s.index}`;
     const valid = s => s && s.context === contextKey() && s.source === JSON.stringify(getRows());
-    const dirty = () => !!session && (!!session.swipeDraft || session.destination !== session.index || Object.keys(session.values).length > 0);
+    const dirty = () => !!session && (!!session.swipeDraft || session.destination !== session.index ||
+      Object.keys(session.values).length > 0 || Object.keys(session.actions || {}).length > 0);
     const status = (text, error = false) => {
       el("inspector-status").textContent = text;
       el("inspector-status").className = `status inspector-draft-status${error ? " err" : ""}`;
@@ -40,11 +43,257 @@
       catch (_) { status("未应用的修改无法缓存到浏览器，请保持页面打开并及时应用。", true); }
     }
 
-    function draftKey() {
-      const key = clone(session.swipeDraft || session.original);
+    // Quick edits are stored separately from the source so drafts never rewrite opaque macros.
+    const slots = { tap: "点击", swipeUp: "上滑", swipeDown: "下滑", swipe: "滑动", longPress: "长按" };
+    const types = { text: "提交文本", fcitx: "发送按键", android: "Android 键码", edit: "编辑操作",
+      app: "应用动作", to: "切换布局", osl: "临时切层", back: "返回上层", popup: "Popup 候选" };
+    const gridFields = ["column", "columnSpan", "rowSpan"];
+    const staticColors = new Set(deps.keyColorFields.map(f => f.customKey));
+    const inGrid = () => state.selectedBase !== "text_editor" && !!deps.resolveEditingGrid(getRows());
+    const sourceKey = () => session.swipeDraft || session.original;
+    const slotRoot = slot => el(`inspector-slot-${slot}`);
+    const slotLabel = (slot, key) => slot === "swipe" && key.type === "MacroKey" ? "altLabel" : `${slot}Label`;
+    const slotInput = slot => el(`inspector-${slot}-value`);
+    const slotSelect = slot => el(`inspector-${slot}-kind`);
+    function options(node, entries, value) {
+      node.replaceChildren(...entries.map(([id, label]) => new Option(label || id, id)));
+      if (value == null) return;
+      if (value && !entries.some(([id]) => id === value)) node.add(new Option(value, value));
+      node.value = value;
+    }
+    function readSlot(action, slot) {
+      if (action == null) return { kind: "", value: "" };
+      if (slot === "longPress" && deps.popupKeyReference(action)) return { kind: "popup", value: action.popupKey };
+      const steps = action.macro;
+      const step = Array.isArray(steps) && steps.length === 1 && steps[0];
+      const locked = { kind: "locked", value: Array.isArray(steps) && steps.length > 1
+        ? `${steps.length} 步宏 · 在完整编辑中修改` : "复杂动作 · 在完整编辑中修改" };
+      if (!step || action.popupKey != null || step.command != null) return locked;
+      if (step.type === "text" && typeof step.text === "string") return { kind: "text", value: step.text };
+      if (step.type === "edit" && typeof step.action === "string") return { kind: "edit", value: step.action };
+      if (step.type === "app" && typeof step.id === "string") return { kind: "app", value: step.id };
+      if (step.type === "tap" && Array.isArray(step.keys) && step.keys.length === 1) {
+        const ref = step.keys[0];
+        if (typeof ref?.fcitx === "string" && ref.android == null) return { kind: "fcitx", value: ref.fcitx };
+        if (Number.isInteger(ref?.android) && ref.fcitx == null) return { kind: "android", value: String(ref.android) };
+      }
+      const mode = String(step.mode || "").toLowerCase();
+      if (step.type === "layer" && ["to", "osl", "back"].includes(mode) && typeof (step.target ?? "") === "string") {
+        return { kind: mode, value: step.target ?? "" };
+      }
+      return locked;
+    }
+
+    function writeSlot(key, slot, { kind, value }, validate) {
+      const original = key[slot];
+      if (!Object.hasOwn(slots, slot) || readSlot(original, slot).kind === "locked") return;
+      if (!kind) {
+        if (validate && slot === "tap") throw new Error("请设置点击动作");
+        delete key[slot];
+        return;
+      }
+      const clean = value.trim();
+      const fail = message => { throw new Error(`${slots[slot]}：${message}`); };
+      if (validate && !clean && kind !== "to" && kind !== "back") fail("请填写动作内容");
+      if (validate && kind === "android" && (!/^-?d+$/.test(clean) || Number(clean) < -2147483648 || Number(clean) > 2147483647)) fail("请输入有效的整数键码");
+      if (kind === "popup") { key[slot] = { popupKey: clean }; return; }
+      const old = original?.macro?.[0];
+      let step;
+      if (kind === "text") step = { type: kind, text: value };
+      else if (kind === "edit") step = { type: kind, action: clean };
+      else if (kind === "app") step = { type: kind, id: clean };
+      else if (kind === "fcitx" || kind === "android") {
+        const { android, fcitx, ...extra } = old?.keys?.[0] || {};
+        step = { type: "tap", keys: [{ ...extra, [kind]: kind === "android" ? Number(clean) : clean }] };
+      } else if (["to", "osl", "back"].includes(kind)) {
+        step = { type: "layer", mode: kind, target: kind === "back" ? "" : clean };
+      } else return;
+      const { popupKey, ...envelope } = original || {};
+      key[slot] = { ...envelope, macro: [old?.type === step.type ? { ...old, ...step } : step] };
+    }
+
+    function renderSlot(slot, key, grid) {
+      const select = slotSelect(slot);
+      const body = slotRoot(slot).querySelector(".inspector-parameter");
+      const { kind, value } = session.actions?.[slot] || readSlot(key[slot], slot);
+      const items = slot === "tap" ? [] : [["", "默认行为"]];
+      if (slot !== "longPress" || keyTypeCapabilities(key.type).hasLongPressAction) {
+        items.push(...Object.entries(types).filter(([k]) => k !== "popup"));
+      }
+      if (slot === "longPress" && !grid) items.push(["popup", types.popup]);
+      if (kind === "locked" || (kind && !items.some(([k]) => k === kind))) {
+        options(select, [["locked", "保留原动作"]], "locked");
+        select.disabled = true;
+        body.textContent = kind === "locked" ? value : "在完整编辑中修改";
+        return;
+      }
+      if (!kind && slot === "tap") items.unshift(["", "选择动作…"]);
+      options(select, items, kind);
+      select.disabled = false;
+      body.replaceChildren();
+      if (!kind || kind === "back") return;
+      const field = document.createElement(kind === "text" ? "textarea" : kind === "edit" ? "select" : "input");
+      field.id = `inspector-${slot}-value`;
+      field.setAttribute("aria-label", `${slots[slot]} · ${types[kind]}`);
+      if (kind === "edit") {
+        const edits = deps.macroEditActions.map(id => [id, deps.macroEditActionLabels[id]]);
+        if (grid || state.selectedBase === "editor") edits.push(["toggleSelection", "切换选择"]);
+        options(field, edits, value);
+      } else {
+        if (kind === "text") field.rows = 1;
+        field.autocomplete = "off";
+        const lists = { app: "apps", fcitx: "codes", to: "layers", osl: "layers", popup: "popups" };
+        if (lists[kind]) field.setAttribute("list", `inspector-${lists[kind]}`);
+        field.placeholder = ({ text: "输入要提交的内容", fcitx: "如 Left、Return", android: "如 21", app: "选择或输入动作 ID",
+          to: "留空恢复默认层", osl: "目标布局名", popup: "选择或填写引用名" })[kind];
+        field.value = value;
+      }
+      body.appendChild(field);
+    }
+
+    function editSlot(slot, changeType) {
+      if (!valid(session)) return;
+      const key = sourceKey();
+      const base = readSlot(key[slot], slot);
+      const kind = slotSelect(slot).value;
+      const value = !changeType ? slotInput(slot).value : kind === base.kind ? base.value : kind === "edit" ? "copy" : "";
+      session.actions ||= {};
+      if (kind === base.kind && value === base.value) delete session.actions[slot];
+      else session.actions[slot] = { kind, value };
+      if (changeType) renderSlot(slot, key, inGrid());
+      draftChanged();
+    }
+
+    function initQuickFields() {
+      deps.populateKeyIconSlotOptions();
+      options(el("inspector-syms"), deps.numpadSymOptions.map(({ sym, label }) => [sym, label]));
+      options(el("inspector-apps"), deps.macroAppActions.map(id => [id, deps.macroAppActionLabels[id]]));
+      options(el("inspector-codes"), deps.macroFcitxKeys.map(code => [code]));
+      options(el("inspector-refs"), [...deps.themeColorTokens.map(t => `theme:${t}`), ...deps.monetResourceIds].map(v => [v]));
+      for (const [slot, title] of Object.entries(slots)) {
+        const root = slotRoot(slot);
+        const select = document.createElement("select");
+        select.id = `inspector-${slot}-kind`;
+        select.setAttribute("aria-label", `${title}动作`);
+        const body = document.createElement("div");
+        body.className = "inspector-parameter";
+        root.querySelector("label").appendChild(select);
+        root.appendChild(body);
+        select.addEventListener("change", () => editSlot(slot, true));
+        body.addEventListener("input", () => editSlot(slot, false));
+        if (slot !== "tap") {
+          const wrap = document.createElement("label");
+          wrap.className = "inspector-hint";
+          wrap.textContent = `${title}标签`;
+          const input = document.createElement("input");
+          input.placeholder = "可选";
+          input.id = `inspector-${slot}-label`;
+          wrap.appendChild(input);
+          root.appendChild(wrap);
+        }
+      }
+      for (const { customKey, monetKey, label } of deps.keyColorFields) {
+        const row = document.createElement("div");
+        row.className = "inspector-color-row";
+        row.id = `inspector-color-${customKey}`;
+        for (const [prop, text] of [[customKey, label], [monetKey, "颜色引用"]]) {
+          const wrap = document.createElement("label");
+          wrap.textContent = text;
+          const input = document.createElement("input");
+          input.id = `inspector-${prop}`;
+          input.setAttribute("aria-label", `${label}${prop === monetKey ? "引用" : ""}`);
+          fields[prop] = input.id;
+          input.placeholder = prop === monetKey ? "主题 / Monet" : "跟随主题";
+          if (prop === monetKey) input.setAttribute("list", "inspector-refs");
+          wrap.appendChild(input);
+          row.appendChild(wrap);
+        }
+        el("inspector-color-list").appendChild(row);
+      }
+    }
+
+    function fieldValue(key, prop) {
+      const value = key[prop];
+      return staticColors.has(prop) && typeof value === "number" ? deps.toArgbHex(value) : String(value ?? "");
+    }
+
+    function showQuickFields(key, c) {
+      const grid = inGrid();
+      const mapped = key.displayText != null && typeof key.displayText === "object";
+      const numberKey = c.hasNumpadSym;
+      const visible = { main: c.hasMainAlt, alt: c.hasMainAlt, label: c.hasLabel || key.type === "SpaceKey" || numberKey,
+        displayText: c.hasDisplayText && !mapped, iconSlot: key.type !== "PlaceholderKey", transparent: c.hasTransparentBg,
+        sym: numberKey, subLabel: c.hasSwitchTarget, weight: !grid, rowHeightPercent: !grid && state.selectedBase !== "text_editor" };
+      el("inspector-map").hidden = !mapped;
+      el("inspector-grid").hidden = !grid;
+      el("inspector-position").hidden = grid;
+      for (const prop of gridFields) visible[prop] = grid;
+      options(el("inspector-target"), deps.switchTargetOptions.map(({ value, label }) => [value, label]), fieldValue(key, "subLabel"));
+      options(el("inspector-layers"), deps.allEntryKeys().map(v => [v]));
+      options(el("inspector-popups"), deps.popupNames().map(v => [v]));
+      for (const field of deps.keyColorFields) {
+        const show = !field.supportedTypes || field.supportedTypes.has(key.type);
+        el(`inspector-color-${field.customKey}`).hidden = !show;
+        visible[field.customKey] = visible[field.monetKey] = show;
+      }
+      for (const [prop, id] of Object.entries(fields)) {
+        const input = el(id);
+        input.disabled = !visible[prop];
+        input.closest("label").hidden = !visible[prop];
+        input.value = session.values[prop] ?? fieldValue(key, prop);
+      }
+      const legacy = c.hasDirectionalSwipeActions && ((key.swipe && !key.swipeUp && !key.swipeDown) ||
+        (key[slotLabel("swipe", key)] && !key.swipeUpLabel && !key.swipeDownLabel));
+      const directional = c.hasDirectionalSwipeActions && !legacy && !grid;
+      const show = { tap: c.hasTapAction, swipeUp: directional, swipeDown: directional,
+        swipe: !grid && (c.hasSpaceSwipeAction || legacy), longPress: c.hasLongPressAction || (!grid && c.hasPopupReference) };
+      el("inspector-legacy").hidden = grid || !legacy;
+      el("inspector-gestures").hidden = !(show.swipe || directional || show.longPress);
+      for (const slot of Object.keys(slots)) {
+        const root = slotRoot(slot);
+        root.hidden = !show[slot];
+        if (!show[slot]) continue;
+        renderSlot(slot, key, grid);
+        if (slot === "tap") continue;
+        const input = el(`inspector-${slot}-label`);
+        const prop = slotLabel(slot, key);
+        input.dataset.labelProp = prop;
+        input.closest("label").hidden = slot === "longPress" && !c.hasMacroLabels;
+        input.value = session.values[prop] ?? fieldValue(key, prop);
+      }
+    }
+
+    function draftKey(validate = false) {
+      const key = clone(sourceKey());
       for (const [prop, value] of Object.entries(session.values)) {
-        if (!value.trim()) delete key[prop];
-        else key[prop] = prop === "weight" || prop === "rowHeightPercent" ? Number(value) : value;
+        const clean = value.trim();
+        if (!clean) delete key[prop];
+        else if (staticColors.has(prop)) {
+          try { key[prop] = deps.parseColorValue(clean); }
+          catch (error) { if (validate) throw error; }
+        } else if (prop === "transparent") key[prop] = clean === "true";
+        else if (prop === "sym") key[prop] = /^-?d+$/.test(clean) ? Number(clean) : clean;
+        else if (prop === "weight" || prop === "rowHeightPercent" || gridFields.includes(prop)) key[prop] = Number(clean);
+        else key[prop] = prop === "iconSlot" || prop.endsWith("Monet") ? clean : value;
+      }
+      for (const [slot, action] of Object.entries(session.actions || {})) writeSlot(key, slot, action, validate);
+      if (validate) {
+        const changed = prop => Object.hasOwn(session.values, prop);
+        if (changed("rowHeightPercent")) normalizeRowHeightKey(key);
+        if (key.type === "AlphabetKey") {
+          for (const prop of ["main", "alt"]) {
+            if (changed(prop) && (key[prop] || "").length !== 1) throw new Error(`${prop === "main" ? "主" : "副"}字符必须是单个字符`);
+          }
+        }
+        if (changed("label") && !key.label && ["MacroKey", "LayoutSwitchKey", "SymbolKey", "NumPadKey"].includes(key.type)) throw new Error("标签不能为空");
+        if (changed("sym") && key.sym == null) throw new Error("请指定键码，不根据标签推断");
+        if (gridFields.some(changed)) {
+          const rows = getRows().slice();
+          rows[session.row] = rows[session.row].slice();
+          rows[session.row][session.index] = key;
+          const grid = deps.resolveEditingGrid(rows);
+          if (!grid || grid.error) throw new Error(grid?.error || "请填写起始列");
+        }
       }
       return key;
     }
@@ -94,19 +343,12 @@
         ? "有暂存的按键草稿。回到原布局并选择原按键可继续编辑。"
         : "点击预览中的按键开始编辑。";
       if (session) {
-        const key = session.original;
+        const key = sourceKey();
         const c = keyTypeCapabilities(key.type);
         el("inspector-key-name").textContent = `${state.selectedBase} / ${state.selectedSubmode} · ${editorKeyLabel(key)}`;
         el("inspector-key-position").textContent = `第 ${session.row + 1} 行 · 第 ${session.destination + 1} 键${state.editingSplit ? " · 分体" : ""}`;
         el("inspector-type").textContent = keyTypeLabel(key.type);
-        for (const [prop, id] of Object.entries(fields)) {
-          const input = el(id);
-          const visible = prop === "main" || prop === "alt" ? c.hasMainAlt : prop === "label" ? c.hasLabel
-            : prop === "displayText" ? c.hasDisplayText && typeof key.displayText !== "object" : true;
-          input.disabled = !visible;
-          input.closest("label").hidden = !visible;
-          input.value = session.values[prop] ?? key[prop] ?? "";
-        }
+        showQuickFields(key, c);
         const positions = keyPositions();
         const pos = positions.findIndex(p => p.row === session.row && p.index === session.index);
         el("inspector-prev").disabled = pos <= 0;
@@ -125,11 +367,7 @@
       if (!valid(session)) { status("布局已经变化，请重新选择按键。", true); return false; }
       if (!form.reportValidity()) return false;
       try {
-        const key = draftKey();
-        if (!session.swipeDraft || Object.keys(session.values).length) {
-          normalizeRowHeightKey(key);
-          normalizeDraftForSaveByAppRules(key);
-        }
+        const key = draftKey(true);
         const row = getRows()[session.row];
         if (session.index === session.destination) row[session.index] = key;
         else {
@@ -143,9 +381,9 @@
         session.original = clone(key);
         session.values = {};
         session.source = JSON.stringify(getRows());
-        const preserve = !!session.swipeDraft;
+        delete session.actions;
         delete session.swipeDraft;
-        sync(!preserve);
+        sync(false);
         persist();
         return true;
       } catch (error) { status(error.message, true); return false; }
@@ -155,6 +393,7 @@
       if (!session) return;
       delete drafts[sessionKey(session)];
       delete session.swipeDraft;
+      delete session.actions;
       session.values = {};
       session.destination = session.index;
       refresh();
@@ -210,6 +449,7 @@
         original: clone(getRows()[row][index]), values: {} };
       const saved = drafts[sessionKey(session)];
       if (valid(saved)) session = clone(saved);
+      inspector.querySelector(".inspector-body").scrollTop = 0;
       inspector.hidden = false;
       el("editing-workspace").classList.add("has-inspector");
       refresh();
@@ -258,12 +498,16 @@
       persist();
     }
 
+    initQuickFields();
     form.addEventListener("input", event => {
       if (!session) return;
-      const prop = Object.keys(fields).find(prop => fields[prop] === event.target.id);
+      const prop = event.target.dataset.labelProp || Object.keys(fields).find(prop => fields[prop] === event.target.id);
       if (!prop) return;
-      if (event.target.value === String(session.original[prop] ?? "")) delete session.values[prop];
+      if (event.target.value === fieldValue(sourceKey(), prop)) delete session.values[prop];
       else session.values[prop] = event.target.value;
+      draftChanged();
+    });
+    function draftChanged() {
       status(dirty() ? "有未应用的修改 · 预览中显示草稿" : "已应用 · 修改后点应用保存");
       el("inspector-apply").disabled = !dirty();
       if (previewFrame === null) previewFrame = requestAnimationFrame(() => {
@@ -272,7 +516,7 @@
       });
       clearTimeout(persistTimer);
       persistTimer = setTimeout(persist, 200);
-    });
+    }
     form.addEventListener("submit", event => { event.preventDefault(); apply(); });
     el("inspector-revert").addEventListener("click", revert);
     el("inspector-prev").addEventListener("click", () => navigate(-1));
@@ -282,9 +526,19 @@
     el("inspector-swipe-menu").addEventListener("click", () => {
       if (!valid(session)) return;
       const current = session;
-      deps.showSwipeMenu("按键操作", () => session === current && valid(current) ? [current.swipeDraft || current.original] : null, ([key]) => {
-        if (deps.equalLayoutValue(key, current.original)) delete current.swipeDraft;
-        else current.swipeDraft = key;
+      // Fold edited gesture slots into the swap, without committing unrelated draft inputs.
+      let snapshot;
+      try { snapshot = draftKey(true); } catch (error) { status(error.message, true); return; }
+      const properties = ["swipe", "swipeUp", "swipeDown", "swipeLabel", "swipeUpLabel", "swipeDownLabel", "altLabel", "composeOverride"];
+      deps.showSwipeMenu("按键操作", () => session === current && valid(current) ? [snapshot] : null, ([key]) => {
+        const next = clone(sourceKey());
+        for (const prop of properties) {
+          if (Object.hasOwn(key, prop)) next[prop] = key[prop]; else delete next[prop];
+          delete current.values[prop];
+          if (current.actions) delete current.actions[prop];
+        }
+        if (deps.equalLayoutValue(next, current.original)) delete current.swipeDraft;
+        else current.swipeDraft = next;
         refresh(); renderPreview(); persist();
       }, "互换结果先留在按键草稿；点应用后才写入本地布局。");
     });

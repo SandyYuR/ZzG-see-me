@@ -3,8 +3,8 @@
  * 从中州鹅输入法的内置资源生成网页编辑器的预置数据。
  *
  * 产出(全部可重跑,内容确定性):
- *   data/theme-presets.json        12 个内置主题(21 色 token,十进制 int32 ARGB)
- *   data/icon-theme-presets.json   3 个内置图标主题(name/version/thumbnail_svg/icons)
+ *   data/theme-presets.json        内置主题(21 色 token,十进制 int32 ARGB)
+ *   data/icon-theme-presets.json   内置图标主题(含图标、缩略图和主题设置)
  *   data/symbols.json              app 的符号目录
  *   data/emoji.json                app 的表情目录
  *   data/kaomoji.json              app 的颜文字目录
@@ -13,6 +13,7 @@
  *
  * 用法:
  *   node tests/gen-presets.cjs            生成
+ *   node tests/gen-presets.cjs --themes-only   仅生成主题和图标主题,仍核验所有产物
  *   node tests/gen-presets.cjs --verify   只校验现有产物与源一致,不写文件
  *
  * 源目录可用环境变量 FXR_ASSETS 覆盖;默认按工作区相对路径解析。
@@ -285,8 +286,10 @@ function main() {
   if (!VERIFY) {
     writeJson("data/theme-presets.json", themePresets);
     writeJson("data/icon-theme-presets.json", iconThemePresets);
-    SYMBOL_FILES.forEach((k) => writeJson(`data/${k}.json`, catalogs[k]));
     writeText("js/builtin-presets.js", buildBuiltinPresetsJs(themes, iconThemes));
+  }
+  if (!VERIFY && !process.argv.includes("--themes-only")) {
+    SYMBOL_FILES.forEach((k) => writeJson(`data/${k}.json`, catalogs[k]));
     writeText("js/symbol-data.js", buildSymbolDataJs(catalogs, emojiSearch));
     writeJson("data/emoji-search.json", emojiSearch);
     SEARCH_NOTICES.forEach(name => writeText(`data/${name}`, fs.readFileSync(path.join(ASSETS, "symbols", name), "utf8")));

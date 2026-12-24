@@ -66,7 +66,7 @@ test('default aux options are omitted and native count bounds/fallback are respe
   assert.equal(api.getAuxBarConfig().pinLastKey, false);
 });
 
-test('aux dialog opens imported settings, saves controls, and resets vertical options on horizontal bars', () => {
+test('aux dialog opens imported settings, saves controls, and preserves inactive vertical options on horizontal bars', () => {
   const { api, registry, aux } = fixture({ position: 'left', size_percent: 15, tab_visible_count: 5, pin_last_key: true, keys: [actionKey('X')] });
   const dialog = registry.get('layout-aux-bar-dialog');
   dialog.showModal = () => { dialog.open = true; };
@@ -83,11 +83,11 @@ test('aux dialog opens imported settings, saves controls, and resets vertical op
   assert.equal(aux().pin_last_key, undefined);
   assert.equal(dialog.open, false);
   api.openAuxBarDialog();
-  registry.get('layout-aux-bar-position').value = 'top';
   registry.get('layout-aux-bar-pin-last-key').checked = true;
+  registry.get('layout-aux-bar-position').value = 'top';
   api.saveAuxBarDialog();
-  assert.equal(aux().tab_visible_count, undefined);
-  assert.equal(aux().pin_last_key, undefined);
+  assert.equal(aux().tab_visible_count, 8.5);
+  assert.equal(aux().pin_last_key, true);
   api.openAuxBarDialog();
   assert.equal(registry.get('layout-aux-bar-tab-count').disabled, true);
   assert.equal(registry.get('layout-aux-bar-pin-last-key').disabled, true);
@@ -105,34 +105,41 @@ test('clearing aux configuration preserves dormant keys and unrelated extension 
   assert.equal(api.getAuxBarConfig(), null);
 });
 
-test('composing aux preview uses count, pins the last visible key, and reserves half for syllables', () => {
+test('ordinary keys are independent of T9 symbols and fixed function keys', () => {
   const { api } = fixture({ position: 'left', size_percent: 15 });
   const keys = [actionKey('first'), { ...actionKey('last-visible'), rowHeightPercent: 80 }, actionKey('hidden')];
-  const config = { position: 'left', sizePercent: 15, tabVisibleCount: 5, pinLastKey: true };
+  const config = { position: 'left', sizePercent: 15, tabVisibleCount: 5, pinLastKey: true, t9: { symbols: ['！'], keys: [{ ...actionKey('function'), rowHeightPercent: 80 }] } };
   const geometry = api.resolveAuxBarPreviewGeometry(config, false, 0, 200);
   const draw = options => api.buildAuxBarPreviewHtml(options, keys, '<main>rows</main>', api.state.themeAppSync, geometry, 2);
   api.state.previewComposing = false;
-  const idle = draw(config);
+  const idle = draw({ ...config, pinLastKey: false });
   assert.match(idle, /data-preview-aux-key="0"/);
   assert.match(idle, /data-preview-aux-key="1"/);
   assert.doesNotMatch(idle, /data-preview-aux-key="2"|aux-bar-tab-examples/);
+  const symbols = draw(config);
+  assert.match(symbols, /aux-bar-t9-symbols/);
+  assert.match(symbols, /！/);
+  assert.match(symbols, />function<\/span>/);
+  assert.doesNotMatch(symbols, /last-visible/);
   api.state.previewComposing = true;
   const composed = draw(config);
   assert.match(composed, /aux-bar-tab-examples/);
   assert.match(composed, /flex:0 0 20px;height:20px/);
-  assert.match(composed, /aux-bar-pinned-key" style="height:50%;flex:0 0 50%"/);
-  assert.match(composed, /data-preview-aux-key="1"/);
-  assert.doesNotMatch(composed, /data-preview-aux-key="0"|data-preview-aux-key="2"/);
+  assert.match(composed, /aux-bar-t9-keys" style="height:50%;flex:0 0 50%"/);
+  assert.match(composed, /data-preview-aux-key="0"/);
+  assert.doesNotMatch(composed, /data-preview-aux-key="1"|last-visible|！/);
   const unpinned = draw({ ...config, pinLastKey: false, tabVisibleCount: 6.5 });
   assert.match(unpinned, /flex:0 0 30px;height:30px/);
-  assert.doesNotMatch(unpinned, /aux-bar-pinned-key|data-preview-aux-key=/);
+  assert.doesNotMatch(unpinned, /aux-bar-t9-keys|data-preview-aux-key=/);
   const horizontal = draw({ ...config, position: 'top' });
-  assert.doesNotMatch(horizontal, /aux-bar-tab-examples|aux-bar-pinned-key/);
+  assert.match(horizontal, /last-visible/);
+  assert.doesNotMatch(horizontal, /aux-bar-tab-examples|aux-bar-t9-keys/);
 });
 
-test('Canvas and DOM share vertical aux counts, pinned key sizing, source indices and clipping', () => {
+test('Canvas and DOM share vertical aux counts, T9 function sizing, source indices and clipping', () => {
   const keys = [actionKey('first'), { ...actionKey('last-visible'), rowHeightPercent: 80 }, actionKey('hidden')];
-  const { api, aux } = fixture({ position: 'left', size_percent: 15, tab_visible_count: 5, pin_last_key: true, keys });
+  const { api, aux } = fixture({ position: 'left', size_percent: 15, tab_visible_count: 5, keys,
+    t9: { keys: [{ ...actionKey('function'), rowHeightPercent: 80 }] } });
   Object.assign(api.state, { previewKbToolbar: false, previewSplit: false, previewOrientation: 'portrait' });
   Object.assign(api.state.themeAppSync, { keyHGap: 0, keyVGap: 0 });
   api.state.previewComposing = false;
@@ -145,24 +152,30 @@ test('Canvas and DOM share vertical aux counts, pinned key sizing, source indice
     const canvas = api.resolveCanvasPreviewGeometry(380);
     const tabs = canvas.keys.filter(cell => cell.auxTabIndex != null);
     const custom = canvas.keys.filter(cell => Number.isInteger(cell.auxSourceIndex));
-    const viewport = canvas.contentHeight * (pin ? 0.5 : 1);
-    const itemHeight = Math.max(1, Math.floor(viewport / count));
-    assert.equal(tabs.length, Math.min(10, Math.ceil(viewport / itemHeight)));
+    const viewport = Math.round(canvas.contentHeight) - (pin ? Math.floor(Math.round(canvas.contentHeight) / 2) : 0);
+    const itemHeight = pin ? Math.round(viewport / count) : Math.max(1, Math.floor(viewport / count));
+    assert.equal(tabs.length, Math.min(10, Math.ceil(pin ? count : viewport / itemHeight)));
     assert.ok(tabs.every(cell => cell.auxiliary && cell.auxSourceIndex === null && cell.themeKeyAddress === '' && cell.icon === null));
-    assert.ok(tabs.every(cell => Math.abs(cell.clipRect.height - viewport) < 1e-8 && cell.keyH === itemHeight));
+    let top = tabs[0].clipRect.y;
+    for (const [i, cell] of tabs.entries()) {
+      assert.equal(cell.clipRect.height, viewport);
+      assert.equal(cell.keyY, top);
+      assert.equal(cell.keyH, pin ? Math.round((i + 1) * viewport / count) - Math.round(i * viewport / count) : itemHeight);
+      top += cell.keyH;
+    }
     assert.equal(custom.length, pin ? 1 : 0);
     if (pin) {
-      assert.equal(custom[0].themeKeyAddress, 'text/aux/2');
-      assert.equal(custom[0].auxSourceIndex, 1);
-      assert.equal(custom[0].main, 'last-visible');
-      assert.ok(Math.abs(custom[0].keyH - canvas.contentHeight / 2) < 1e-8);
+      assert.equal(custom[0].themeKeyAddress, 'text/aux/1');
+      assert.equal(custom[0].auxSourceIndex, 0);
+      assert.equal(custom[0].main, 'function');
+      assert.ok(Math.abs(custom[0].keyH - Math.floor(Math.round(canvas.contentHeight) / 2)) < 1e-8);
       assert.ok(Math.abs(custom[0].keyY - tabs[0].clipRect.y - viewport) < 1e-8);
     }
     const config = api.getAuxBarConfig();
     const geometry = api.resolveAuxBarPreviewGeometry(config, false, 0, canvas.contentHeight, canvas.scale);
     const html = api.buildAuxBarPreviewHtml(config, keys, '', api.state.themeAppSync, geometry, rows.length);
     assert.ok(html.includes('flex:0 0 ' + itemHeight + 'px;height:' + itemHeight + 'px'));
-    assert.equal(html.includes('data-preview-aux-key="1"'), pin);
+    assert.equal(html.includes('data-preview-aux-key="0"'), pin);
     assert.deepEqual(plain(api.state.layout), before, 'drawing must not mutate stored keys or options');
   }
   api.setAuxBarKeys('rime', 'default', []);

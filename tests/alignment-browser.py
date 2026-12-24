@@ -101,7 +101,8 @@ def run(browser, url, width, height):
     alpha = lambda value: {'type': 'AlphabetKey', 'main': value}
     aux_key = {'type': 'MacroKey', 'label': 'Esc', 'tap': {'macro': [{'type': 'tap', 'keys': [{'fcitx': 'Escape'}]}]}}
     layout = {'default': {'default': [[alpha('a'), alpha('b')], [{'type': 'SpaceKey'}, {'type': 'BackspaceKey'}]], '__meta__': {'aux_bar': {
-        'position': 'left', 'size_percent': 16, 'tab_visible_count': 6.5, 'pin_last_key': True, 'keys': [aux_key], 'future': 'retained'
+        'position': 'left', 'size_percent': 16, 'tab_visible_count': 6.5, 'pin_last_key': True, 'keys': [alpha('X')], 'future': 'retained',
+        't9': {'keys': [aux_key], 'symbols': ['。', '……'], 'extra': 1}
     }}}}
     upload(page, '#layout-import-file', layout)
     settings = page.locator('#layout-open-aux-bar').locator('xpath=ancestor::details[1]')
@@ -110,6 +111,31 @@ def run(browser, url, width, height):
     page.locator('#layout-open-aux-bar').click()
     expect(page.locator('#layout-aux-bar-tab-count')).to_have_value('6.5')
     expect(page.locator('#layout-aux-bar-pin-last-key')).to_be_checked()
+    pin = page.locator('#layout-aux-bar-pin-last-key')
+    symbols = page.locator('#layout-aux-bar-t9-symbols')
+    chips = page.locator('#layout-aux-bar-key-list')
+    expect(symbols).to_have_value('。\n……')
+    page.locator('#layout-aux-bar-filter').select_option('stroke')
+    pin.uncheck()
+    expect(symbols).to_be_hidden()
+    expect(page.locator('#layout-aux-bar-tab-count')).to_be_hidden()
+    expect(chips).to_contain_text('X')
+    pin.check()
+    expect(page.locator('#layout-aux-bar-tab-count')).to_be_visible()
+    page.locator('#layout-aux-bar-filter').select_option('pinyin')
+    chips.locator('.aux-bar-chip-add').click()
+    page.locator('#layout-key-main').fill('T')
+    page.locator('#layout-key-alt').fill('t')
+    page.locator('#layout-key-save').click()
+    expect(chips).to_contain_text('T')
+    page.locator('#layout-aux-bar-cancel').click()
+    assert json.loads(page.locator('#layout-json').input_value())['default']['__meta__']['aux_bar']['t9']['keys'] == [aux_key]
+    page.locator('#layout-open-aux-bar').click()
+    symbols.fill('。\n？！')
+    chips.locator('.aux-bar-chip:not(.aux-bar-chip-add)').click()
+    page.locator('#layout-key-label').fill('Fn')
+    page.locator('#layout-key-save').click()
+    expect(chips).to_contain_text('Fn')
     page.locator('#layout-aux-bar-tab-count').focus()
     page.locator('#layout-aux-bar-tab-count').press('Home')
     for _ in range(5):
@@ -117,21 +143,26 @@ def run(browser, url, width, height):
     page.locator('#layout-aux-bar-save').click()
     current = json.loads(page.locator('#layout-json').input_value())['default']['__meta__']['aux_bar']
     assert current['tab_visible_count'] == 5.5 and current['pin_last_key'] is True
-    assert current['keys'] == [aux_key] and current['future'] == 'retained'
+    assert current['keys'] == [alpha('X')] and current['future'] == 'retained'
+    assert current['t9']['keys'][0]['label'] == 'Fn' and current['t9']['extra'] == 1
+    assert current['t9']['symbols'] == ['。', '？！']
     page.locator('#top-undo').click()
-    assert json.loads(page.locator('#layout-json').input_value())['default']['__meta__']['aux_bar']['tab_visible_count'] == 6.5
+    previous = json.loads(page.locator('#layout-json').input_value())['default']['__meta__']['aux_bar']
+    assert previous['tab_visible_count'] == 6.5 and previous['t9']['keys'] == [aux_key]
     page.locator('#top-redo').click()
+    expect(page.locator('.aux-bar-t9-symbols')).to_contain_text('？！')
     idle_aux_box = page.locator('.aux-bar-preview').bounding_box()
     idle_key_box = page.locator('.aux-bar-preview [data-preview-aux-key]').bounding_box()
     assert idle_aux_box and idle_key_box and idle_key_box['width'] > idle_aux_box['width'] / 2, (idle_aux_box, idle_key_box)
     open_state(page)
     page.locator('#pt-composing').check()
     expect(page.locator('.aux-bar-preview [data-preview-aux-key]')).to_have_count(1)
-    expect(page.locator('.aux-bar-preview')).to_contain_text('Esc')
+    expect(page.locator('.aux-bar-preview')).to_contain_text('Fn')
+    expect(page.locator('.aux-bar-t9-symbols')).to_have_count(0)
     page.locator('#preview-simulation > summary').click()
     shot(page, 'alignment-aux-' + str(width))
     aux = page.locator('.aux-bar-preview')
-    pinned = aux.locator('.aux-bar-pinned-key [data-preview-aux-key]')
+    pinned = aux.locator('.aux-bar-t9-keys [data-preview-aux-key]')
     aux_box = aux.bounding_box()
     pinned_box = pinned.bounding_box()
     label_box = pinned.locator('.layout-key-main').bounding_box()
@@ -145,6 +176,12 @@ def run(browser, url, width, height):
         assert box['x'] + box['width'] <= aux_box['x'] + aux_box['width'] + 1, boxes
         assert box['y'] + box['height'] <= aux_box['y'] + aux_box['height'] + 1, boxes
     expect(pinned).to_be_visible()
+    pinned.click()
+    expect(page.locator('#layout-key-label')).to_have_value('Fn')
+    page.locator('#layout-key-label').fill('F2')
+    page.locator('#layout-key-save').click()
+    final = json.loads(page.locator('#layout-json').input_value())['default']['__meta__']['aux_bar']
+    assert final['keys'] == [alpha('X')] and final['t9']['keys'][0]['label'] == 'F2'
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'horizontal overflow'
     assert not errors, errors
     print('PASS symbols search/swipe/round-trip, toolbar config/states, auxiliary edit/undo at', width)

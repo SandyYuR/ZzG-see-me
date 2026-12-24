@@ -38,11 +38,14 @@ jobs:
       - name: Check real browser interactions and preview geometry
         env:
           F5A_SHOTS: artifacts
+          FXR_ROOT: ${{ github.workspace }}/app-source
         run: |
           python tests/workspace-browser.py
           python tests/alignment-browser.py
           python tests/theme-browser.py
           python tests/popup-browser.py
+          python tests/grid-browser.py
+          python tests/inspector-browser.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
