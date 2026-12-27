@@ -25,8 +25,8 @@ test('预置生成物与 app 内置资源逐字段一致(gen-presets --verify)',
   const summary = JSON.parse(out);
   assert.deepEqual(summary.diffs, [], '生成物与源存在差异');
   assert.equal(summary.themes, 6);
-  assert.equal(summary.iconThemes, 4);
-  assert.deepEqual(summary.iconKeys, [71, 129, 46, 39]);
+  assert.equal(summary.iconThemes, 12);
+  assert.deepEqual(summary.iconKeys, [71, 114, 114, 114, 114, 129, 114, 114, 114, 114, 46, 39]);
   assert.equal(summary.themeTokens, 21);
 });
 
@@ -44,12 +44,15 @@ test('运行时主题目录 = 9 个本地预设 + 6 个 app 内置', () => {
     .forEach((name) => assert.ok(catalog.some((t) => t.name === name), `本地预设 ${name} 丢失`));
 });
 
-test('运行时图标主题目录 = 1 个空壳 + 4 个 app 内置', () => {
+test('运行时图标主题目录 = 1 个空壳 + 12 个 app 内置', () => {
   const { api } = loadApp();
   const catalog = api.state.iconThemeCatalog;
-  assert.equal(catalog.length, 5, `图标主题目录应为 5 项,实际 ${catalog.length}`);
+  assert.equal(catalog.length, 13, `图标主题目录应为 13 项,实际 ${catalog.length}`);
   const appItems = catalog.filter((t) => t.id.startsWith('app-icon-'));
-  assert.deepEqual(Array.from(appItems, t => t.name), ['普蓝', '水彩', '谷歌', '长日将烬']);
+  assert.deepEqual(Array.from(appItems, t => t.name), [
+    '普蓝', '松影线稿', '松影线稿·文楷版', '林间手札', '林间手札·文楷版', '水彩',
+    '秋林拾色', '秋林拾色·文楷版', '苔色漫游', '苔色漫游·文楷版', '谷歌', '长日将烬'
+  ]);
   appItems.forEach((t) => {
     assert.equal(t.builtin, true, `${t.name} 应为内置(不可编辑)`);
     assert.ok(Object.keys(t.icons).length > 0, `${t.name} 应带图标字典`);

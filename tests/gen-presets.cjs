@@ -112,6 +112,11 @@ function writeText(rel, text) {
   return p;
 }
 
+/** 读文本并把 CRLF 归一成 LF:app 资源在 Windows 工作区是 CRLF,产物固定 LF,两边同源。 */
+function readTextLF(p) {
+  return fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+}
+
 function banner(src, extra) {
   return [
     "/* 由 tests/gen-presets.cjs 从输入法 app 内置资源生成,请勿手改。",
@@ -292,7 +297,7 @@ function main() {
     SYMBOL_FILES.forEach((k) => writeJson(`data/${k}.json`, catalogs[k]));
     writeText("js/symbol-data.js", buildSymbolDataJs(catalogs, emojiSearch));
     writeJson("data/emoji-search.json", emojiSearch);
-    SEARCH_NOTICES.forEach(name => writeText(`data/${name}`, fs.readFileSync(path.join(ASSETS, "symbols", name), "utf8")));
+    SEARCH_NOTICES.forEach(name => writeText(`data/${name}`, readTextLF(path.join(ASSETS, "symbols", name))));
   }
 
   // 校验:JSON 产物 vs 源
@@ -325,7 +330,7 @@ function main() {
   if (stableStringify(readEmbedded("js/symbol-data.js", "F5A_EMOJI_SEARCH")) !== stableStringify(emojiSearch)) diffs.push("内嵌表情搜索索引不一致");
   SEARCH_NOTICES.forEach(name => {
     const target = path.join(REPO, "data", name);
-    if (!fs.existsSync(target) || fs.readFileSync(target, "utf8") !== fs.readFileSync(path.join(ASSETS, "symbols", name), "utf8")) diffs.push(`${name} 不一致`);
+    if (!fs.existsSync(target) || readTextLF(target) !== readTextLF(path.join(ASSETS, "symbols", name))) diffs.push(`${name} 不一致`);
   });
   const summary = {
     assets: ASSETS,
