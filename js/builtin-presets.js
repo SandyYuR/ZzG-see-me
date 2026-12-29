@@ -193,6 +193,28 @@
     "previewResources": {
       "surfaces": {}
     },
+    "themeArchive": {
+      "id": "builtin-bundle-braun-minimal.tgskin",
+      "definitionPath": "theme/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "Braun Minimal",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/c0abe40eec21081763796dce.json",
+        "theme/theme.json": "./data/theme-assets/9011336dd80f63500a909bbe.json",
+        "theme_dark/theme.json": "./data/theme-assets/91f845e3e2d5e64a4189b349.json"
+      },
+      "assets": {},
+      "references": {}
+    },
     "name": "Braun Minimal Light",
     "isDark": false,
     "backgroundImage": "",
@@ -225,6 +247,28 @@
     "themeFields": {},
     "previewResources": {
       "surfaces": {}
+    },
+    "themeArchive": {
+      "id": "builtin-bundle-braun-minimal.tgskin",
+      "definitionPath": "theme_dark/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "Braun Minimal",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/c0abe40eec21081763796dce.json",
+        "theme/theme.json": "./data/theme-assets/9011336dd80f63500a909bbe.json",
+        "theme_dark/theme.json": "./data/theme-assets/91f845e3e2d5e64a4189b349.json"
+      },
+      "assets": {},
+      "references": {}
     },
     "name": "Braun Minimal Dark",
     "isDark": true,
@@ -261,6 +305,28 @@
     "previewResources": {
       "surfaces": {}
     },
+    "themeArchive": {
+      "id": "builtin-bundle-caramel.tgskin",
+      "definitionPath": "theme/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "焦糖",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/6815285536459592c9a966a6.json",
+        "theme/theme.json": "./data/theme-assets/fadc15ff7d68a0056aad9fa9.json",
+        "theme_dark/theme.json": "./data/theme-assets/b908a5f366fd88a1a1acc572.json"
+      },
+      "assets": {},
+      "references": {}
+    },
     "name": "焦糖·浅色",
     "isDark": false,
     "backgroundImage": "",
@@ -295,6 +361,28 @@
     },
     "previewResources": {
       "surfaces": {}
+    },
+    "themeArchive": {
+      "id": "builtin-bundle-caramel.tgskin",
+      "definitionPath": "theme_dark/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "焦糖",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/6815285536459592c9a966a6.json",
+        "theme/theme.json": "./data/theme-assets/fadc15ff7d68a0056aad9fa9.json",
+        "theme_dark/theme.json": "./data/theme-assets/b908a5f366fd88a1a1acc572.json"
+      },
+      "assets": {},
+      "references": {}
     },
     "name": "焦糖·深色",
     "isDark": true,
@@ -429,6 +517,38 @@
         "字体图标.otf": "./data/theme-assets/04298dac652dde1facff9941.otf"
       },
       "surfaces": {}
+    },
+    "themeArchive": {
+      "id": "builtin-bundle-prussian-blue.tgskin",
+      "definitionPath": "theme/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "普蓝",
+        "themeEntry": "theme/theme.json",
+        "iconTheme": {
+          "name": "普蓝",
+          "entry": "icons/icon_theme.json"
+        },
+        "fontSet": {
+          "name": "普蓝",
+          "entry": "fonts/fontset.json",
+          "filesDir": "fonts/files/"
+        },
+        "darkThemeEntry": "theme_dark/theme.json"
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/9a98c56f0dee2d1218fbe376.json",
+        "theme/theme.json": "./data/theme-assets/a021fefff1e6433d57240f0e.json",
+        "icons/icon_theme.json": "./data/theme-assets/41b9361eb3b39cf682b9bfe1.json",
+        "fonts/fontset.json": "./data/theme-assets/bda74e6bb0249b3ea6e6ad94.json",
+        "fonts/files/字体图标.otf": "./data/theme-assets/04298dac652dde1facff9941.otf",
+        "theme_dark/theme.json": "./data/theme-assets/2358a7881b8b297b20d42369.json",
+        "theme_dark/surfaces-prussian/dark-candidate_highlight.9.png": "./data/theme-assets/6389b0755d3af8f2afe897ac.png",
+        "theme_dark/surfaces-prussian/dark-symbol_highlight.9.png": "./data/theme-assets/090233da7696eb63f46a4649.png"
+      },
+      "assets": {},
+      "references": {}
     },
     "name": "普蓝",
     "isDark": false,
@@ -571,6 +691,38 @@
         "surfaces-prussian/dark-candidate_highlight.9.png": "./data/theme-assets/6389b0755d3af8f2afe897ac.png",
         "surfaces-prussian/dark-symbol_highlight.9.png": "./data/theme-assets/090233da7696eb63f46a4649.png"
       }
+    },
+    "themeArchive": {
+      "id": "builtin-bundle-prussian-blue.tgskin",
+      "definitionPath": "theme_dark/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "普蓝",
+        "themeEntry": "theme/theme.json",
+        "iconTheme": {
+          "name": "普蓝",
+          "entry": "icons/icon_theme.json"
+        },
+        "fontSet": {
+          "name": "普蓝",
+          "entry": "fonts/fontset.json",
+          "filesDir": "fonts/files/"
+        },
+        "darkThemeEntry": "theme_dark/theme.json"
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/9a98c56f0dee2d1218fbe376.json",
+        "theme/theme.json": "./data/theme-assets/a021fefff1e6433d57240f0e.json",
+        "icons/icon_theme.json": "./data/theme-assets/41b9361eb3b39cf682b9bfe1.json",
+        "fonts/fontset.json": "./data/theme-assets/bda74e6bb0249b3ea6e6ad94.json",
+        "fonts/files/字体图标.otf": "./data/theme-assets/04298dac652dde1facff9941.otf",
+        "theme_dark/theme.json": "./data/theme-assets/2358a7881b8b297b20d42369.json",
+        "theme_dark/surfaces-prussian/dark-candidate_highlight.9.png": "./data/theme-assets/6389b0755d3af8f2afe897ac.png",
+        "theme_dark/surfaces-prussian/dark-symbol_highlight.9.png": "./data/theme-assets/090233da7696eb63f46a4649.png"
+      },
+      "assets": {},
+      "references": {}
     },
     "name": "普蓝·深色",
     "isDark": true,
@@ -728,6 +880,35 @@
       },
       "surfaces": {}
     },
+    "themeArchive": {
+      "id": "builtin-bundle-watercolor.tgskin",
+      "definitionPath": "theme/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "水彩",
+        "themeEntry": "theme/theme.json",
+        "iconTheme": {
+          "name": "水彩",
+          "entry": "icons/icon_theme.json"
+        },
+        "fontSet": {
+          "name": "水彩",
+          "entry": "fonts/fontset.json",
+          "filesDir": "fonts/files/"
+        }
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/fd757326030edca776f3b974.json",
+        "theme/theme.json": "./data/theme-assets/66c1572280a6f2fc7bc04d95.json",
+        "icons/icon_theme.json": "./data/theme-assets/63c47597b1d964b496e887fe.json",
+        "fonts/fontset.json": "./data/theme-assets/54fac3b61c046a5c28b17258.json",
+        "fonts/files/字体图标.otf": "./data/theme-assets/04298dac652dde1facff9941.otf",
+        "fonts/files/水彩专用字体.otf": "./data/theme-assets/77794b01e6619b8ab7c03dab.otf"
+      },
+      "assets": {},
+      "references": {}
+    },
     "name": "水彩",
     "isDark": false,
     "backgroundImage": "",
@@ -762,6 +943,28 @@
     "previewResources": {
       "surfaces": {}
     },
+    "themeArchive": {
+      "id": "builtin-bundle-wechat.tgskin",
+      "definitionPath": "theme/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "WeChat",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/1326beea6bb9e7166f784ae9.json",
+        "theme/theme.json": "./data/theme-assets/d4dcce7463622cf7462031dd.json",
+        "theme_dark/theme.json": "./data/theme-assets/6a9a5324d3b6cd27cdc30129.json"
+      },
+      "assets": {},
+      "references": {}
+    },
     "name": "WeChat Light",
     "isDark": false,
     "backgroundImage": "",
@@ -794,6 +997,28 @@
     "themeFields": {},
     "previewResources": {
       "surfaces": {}
+    },
+    "themeArchive": {
+      "id": "builtin-bundle-wechat.tgskin",
+      "definitionPath": "theme_dark/theme.json",
+      "manifest": {
+        "type": "tigcitr_theme_bundle",
+        "version": 1,
+        "name": "WeChat",
+        "themeEntry": "theme/theme.json",
+        "darkThemeEntry": "theme_dark/theme.json",
+        "layout": null,
+        "iconTheme": null,
+        "fontSet": null,
+        "soundSet": null
+      },
+      "staticAssets": {
+        "manifest.json": "./data/theme-assets/1326beea6bb9e7166f784ae9.json",
+        "theme/theme.json": "./data/theme-assets/d4dcce7463622cf7462031dd.json",
+        "theme_dark/theme.json": "./data/theme-assets/6a9a5324d3b6cd27cdc30129.json"
+      },
+      "assets": {},
+      "references": {}
     },
     "name": "WeChat Dark",
     "isDark": true,

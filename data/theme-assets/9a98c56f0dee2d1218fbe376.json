@@ -1,0 +1,16 @@
+{
+  "type": "tigcitr_theme_bundle",
+  "version": 1,
+  "name": "普蓝",
+  "themeEntry": "theme/theme.json",
+  "iconTheme": {
+    "name": "普蓝",
+    "entry": "icons/icon_theme.json"
+  },
+  "fontSet": {
+    "name": "普蓝",
+    "entry": "fonts/fontset.json",
+    "filesDir": "fonts/files/"
+  },
+  "darkThemeEntry": "theme_dark/theme.json"
+}

@@ -56,7 +56,7 @@ function collectThemePresets() {
     const file = raw.file;
     const colors = {};
     Object.keys(raw)
-      .filter((k) => !THEME_META_KEYS.includes(k) && !["file", "previewResources"].includes(k) && /Color$/.test(k))
+      .filter((k) => !THEME_META_KEYS.includes(k) && !["file", "previewResources", "themeArchive"].includes(k) && /Color$/.test(k))
       .sort()
       .forEach((k) => { colors[k] = raw[k]; });
     return {
@@ -66,8 +66,9 @@ function collectThemePresets() {
       backgroundImage: raw.backgroundImage || "",
       version: raw.version,
       colors,
-      themeFields: Object.fromEntries(Object.entries(raw).filter(([k]) => !THEME_META_KEYS.includes(k) && !["file", "previewResources"].includes(k) && !/Color$/.test(k))),
+      themeFields: Object.fromEntries(Object.entries(raw).filter(([k]) => !THEME_META_KEYS.includes(k) && !["file", "previewResources", "themeArchive"].includes(k) && !/Color$/.test(k))),
       ...(raw.previewResources ? { previewResources: raw.previewResources } : {}),
+      ...(raw.themeArchive ? { themeArchive: raw.themeArchive } : {}),
     };
   });
 }
@@ -134,7 +135,7 @@ function banner(src, extra) {
 
 function buildBuiltinPresetsJs(themes, iconThemes) {
   const themesJson = JSON.stringify(themes.map((t) => ({
-    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}),
+    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}), ...(t.themeArchive ? {themeArchive:t.themeArchive}:{}),
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   })), null, 2);
   const iconsJson = JSON.stringify(iconThemes.map((t) => ({
@@ -192,7 +193,7 @@ function diffThemePresets(source, produced) {
     ["name", "isDark", "backgroundImage", "version"].forEach((k) => {
       if (!Object.is(src[k], got[k])) diffs.push(`主题 ${src.name}.${k} 源=${JSON.stringify(src[k])} 产物=${JSON.stringify(got[k])}`);
     });
-    for (const key of ["themeFields", "previewResources"]) if (stableStringify(src[key]) !== stableStringify(got[key])) diffs.push(`主题 ${src.name}.${key} 不一致`);
+    for (const key of ["themeFields", "previewResources", "themeArchive"]) if (stableStringify(src[key]) !== stableStringify(got[key])) diffs.push(`主题 ${src.name}.${key} 不一致`);
     const srcKeys = Object.keys(src.colors).sort();
     const gotKeys = Object.keys(got.colors || {}).sort();
     if (stableStringify(srcKeys) !== stableStringify(gotKeys)) {
@@ -288,7 +289,7 @@ function main() {
   SYMBOL_FILES.forEach((k) => { catalogs[k] = collectSymbolCatalog(k); });
 
   const themePresets = themes.map((t) => ({
-    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}),
+    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}), ...(t.themeArchive ? {themeArchive:t.themeArchive}:{}),
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   }));
   const iconThemePresets = iconThemes.map((t) => ({

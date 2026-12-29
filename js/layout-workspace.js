@@ -368,7 +368,7 @@
       if (!form.reportValidity()) return false;
       try {
         const key = draftKey(true);
-        const row = getRows()[session.row];
+        const row = deps.getWritableRows()[session.row];
         if (session.index === session.destination) row[session.index] = key;
         else {
           const splitDisabled = row[0]?.splitRowDisabled === true;
@@ -554,13 +554,13 @@
       const { row, index } = session;
       const copied = clone(getRows()[row][index]);
       delete copied.splitRowDisabled;
-      getRows()[row].splice(index + 1, 0, copied);
+      deps.getWritableRows()[row].splice(index + 1, 0, copied);
       clear(); sync(); select(row, index + 1);
     };
     el("inspector-duplicate").addEventListener("click", duplicate);
     const remove = () => {
       if (!session || !guard(remove)) return;
-      const row = getRows()[session.row];
+      const row = deps.getWritableRows()[session.row];
       const splitDisabled = row[0]?.splitRowDisabled === true;
       row.splice(session.index, 1);
       setSplitRowDisabled(row, splitDisabled);
@@ -608,6 +608,7 @@
     // Structural changes and file replacements must resolve a key draft first.
     ["layout-download-json", "layout-share-current", "layout-ime-save", "layout-import-file", "layout-import-qr-image",
       "layout-ime-load", "layout-reset", "layout-delete-layout", "layout-add-layout", "layout-add-dialog-save", "layout-rename-layout",
+      "layout-object-copy", "layout-object-paste", "layout-object-rename", "layout-object-paste-save", "layout-make-private",
       "layout-clear-colors", "layout-open-gradient", "layout-open-aux-bar", "layout-json-apply", "top-undo", "top-redo", "float-undo", "float-redo"].forEach(id => {
       el(id)?.addEventListener("click", event => {
         if (guard(() => el(id).click())) return;

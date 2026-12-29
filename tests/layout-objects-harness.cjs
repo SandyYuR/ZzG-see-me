@@ -7,5 +7,5 @@ const harness = new Module(filename, module);
 harness.filename = filename;
 harness.paths = module.paths;
 harness._compile(fs.readFileSync(filename, 'utf8').replace('window.testApi = {',
-  'window.testApi = { getCandidateFilterMode, setCandidateFilterMode, captureLayoutObject, pasteLayoutObject, renameLayoutObject, addLayoutPurposeTemplate, layoutObjectIndex, resolveLayoutObjectTarget, getRowsDockedRows, getAuxBarMeta, initLayoutTab, renameLayout, syncAddDialogByKind, handlePrimaryAddLayout, layoutPurposeTemplates,'), filename);
+  'window.testApi = { getWritableRows, validateLayoutTransfer, layoutDocumentForTransfer, renderLayoutObjectControls, openLayoutObjectPasteDialog, pasteLayoutObjectClipboard, renameSelectedLayoutObject, getCandidateFilterMode, setCandidateFilterMode, captureLayoutObject, pasteLayoutObject, renameLayoutObject, addLayoutPurposeTemplate, layoutObjectIndex, resolveLayoutObjectTarget, getRowsDockedRows, getAuxBarMeta, initLayoutTab, renameLayout, syncAddDialogByKind, handlePrimaryAddLayout, layoutPurposeTemplates,'), filename);
 module.exports = harness.exports;

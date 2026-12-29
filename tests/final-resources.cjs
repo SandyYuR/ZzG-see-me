@@ -12,11 +12,15 @@ function collectFinalResources(assets) {
     const fontSet=manifest.fontSet?JSON.parse(read(manifest.fontSet.entry)):null;
     const fontFiles={};
     for(const p of list.filter(p=>/\.(otf|ttf|ttc|otc)$/i.test(p))) fontFiles[path.basename(p)]=put(read(p),path.extname(p));
+    // Keep the native archive identity and every attachment, not just flattened preview URLs.
+    const staticAssets=Object.fromEntries(list.filter(p=>!p.endsWith('/')).map(p=>[p,put(read(p),path.extname(p))]));
     for(const definition of [manifest.themeEntry,manifest.darkThemeEntry].filter(Boolean)) {
       const raw=JSON.parse(read(definition)); const dir=path.posix.dirname(definition);
       const resources={};
       for(const p of list.filter(p=>p.startsWith(dir+'/')&&!p.endsWith('.json')&&!p.endsWith('/'))) resources[p.slice(dir.length+1)]=put(read(p),path.extname(p));
-      themes.push({ ...raw, file:name+':'+definition, previewResources:{ ...(icon?{iconTheme:icon}:{}), ...(fontSet?{fontSet,fontFiles}:{}), surfaces:resources } });
+      themes.push({ ...raw, file:name+':'+definition,
+        themeArchive:{id:'builtin-bundle-'+name,definitionPath:definition,manifest,staticAssets,assets:{},references:{}},
+        previewResources:{ ...(icon?{iconTheme:icon}:{}), ...(fontSet?{fontSet,fontFiles}:{}), surfaces:resources } });
     }
   }
   return {themes,icons,files};

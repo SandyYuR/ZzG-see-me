@@ -266,6 +266,7 @@ function loadApp(opts = {}) {
       state,
       symbolPanel: window.F5aSymbolPanel,
       renderThemeEditor, renderThemeList, renderPopupEditor,
+      ${ (opts.expose || []).map(name => { if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error('Invalid test expose'); return name; }).join(', ') }${opts.expose?.length ? ',' : ''}
       buildTextEditorPreviewHtml,
       renderIconThemeSlots, renderIconThemeList, renderLayoutEditor,
       serializePopupEntries, currentIconThemeEntry, importIconThemeFromZipFile,

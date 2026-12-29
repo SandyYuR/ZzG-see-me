@@ -280,8 +280,8 @@
     barUsesSurfaceImage: ["工具栏使用表面贴图", true]
   };
   const themeBindingFields = {
-    boundKeyboardLayout: "绑定键盘布局", boundSoundSet: "绑定音效集",
-    boundIconTheme: "绑定图标主题", boundFontSet: "绑定字体集"
+    boundKeyboardLayout: "旧版布局字段（仅保留）", boundSoundSet: "旧版音效字段（仅保留）",
+    boundIconTheme: "旧版图标字段（仅保留）", boundFontSet: "旧版字体字段（仅保留）"
   };
   const themeColorLabels = {
     backgroundColor: "页面底色",
@@ -571,6 +571,7 @@
   ];
 
   const iconThemeLetterSlots = "abcdefghijklmnopqrstuvwxyz".split("").map((c) => `keys.letter.${c}`);
+  const iconThemeLowercaseSlots = "abcdefghijklmnopqrstuvwxyz".split("").map((c) => `keys.letter.lowercase.${c}`);
 
   const iconThemeNumpadSlots = [
     "keys.numpad.0", "keys.numpad.1", "keys.numpad.2", "keys.numpad.3", "keys.numpad.4",
@@ -603,14 +604,15 @@
 
   const iconThemeKeySlots = [...iconThemeKeyboardSlots, ...iconThemeTextEditorSlots];
   const iconThemeSlotsAll = [
-    ...iconThemeKeySlots, ...iconThemeLetterSlots, ...iconThemeNumpadSlots,
+    ...iconThemeKeySlots, ...iconThemeLetterSlots, ...iconThemeLowercaseSlots, ...iconThemeNumpadSlots,
     ...iconThemeToolbarSlots, ...iconThemeSystemSlots
   ];
 
   const iconThemeSlotSections = [
     { title: "键盘功能键 (仅支持 SVG)", slots: iconThemeKeyboardSlots },
     { title: "文本编辑栏 (仅支持 SVG)", slots: iconThemeTextEditorSlots },
-    { title: "字母键 (仅支持 SVG)", slots: iconThemeLetterSlots },
+    { title: "大写字母键 (兼容旧槽，仅支持 SVG)", slots: iconThemeLetterSlots },
+    { title: "小写字母键 (仅支持 SVG，未配置时使用本套大写槽)", slots: iconThemeLowercaseSlots },
     { title: "数字键盘 (仅支持 SVG)", slots: iconThemeNumpadSlots },
     { title: "工具栏按钮 (支持文本/Emoji/SVG/PNG)", slots: iconThemeToolbarSlots },
     { title: "系统按钮 (支持文本/Emoji/SVG/PNG)", slots: iconThemeSystemSlots }
@@ -622,8 +624,10 @@
   };
 
   function iconThemeSlotToDisplayName(slot) {
+    const lowercase = /^keys\.letter\.lowercase\.([a-z])$/.exec(slot);
+    if (lowercase) return `小写字母 ${lowercase[1]}`;
     const letter = /^keys\.letter\.([a-z])$/.exec(slot);
-    if (letter) return `字母 ${letter[1].toUpperCase()}`;
+    if (letter) return `大写字母 ${letter[1].toUpperCase()}`;
     const numpad = /^keys\.numpad\.(.+)$/.exec(slot);
     if (numpad) return `数字 ${iconThemeNumpadGlyphs[numpad[1]] || numpad[1]}`;
     return slot
@@ -653,7 +657,7 @@
       "file", "toolbarIconScale", "toolbar_icon_scale", "keyIconScale", "key_icon_scale", "spaceIconScale", "space_icon_scale",
       "disabledCategories", "disabled_categories", "iconThemeExtra", "imeIconMetadataIncomplete"]);
     const extra = { ...(raw.iconThemeExtra || {}) };
-    Object.keys(raw).forEach(key => { if (!known.has(key)) extra[key] = deepClone(raw[key]); });
+    Object.keys(raw).forEach(key => { if (!known.has(key) && raw[key] !== undefined) extra[key] = deepClone(raw[key]); });
     return {
       toolbarIconScale: scale("toolbarIconScale", "toolbar_icon_scale", 1),
       keyIconScale: scale("keyIconScale", "key_icon_scale", 1),
@@ -711,6 +715,9 @@
     initialThemeAppSyncSignature: "",
     initialSymbolsSignature: "",
     themeCatalog: createBuiltinThemeCatalog(),
+    globalIconThemeId: "builtin-default",
+    globalFontSetId: "font-default",
+    fontSetCatalog: createBuiltinFontSetCatalog(),
     selectedThemeId: `builtin-${defaultThemePresetName}`,
     activeTab: "tab-layout",
     themeListFilter: "",
@@ -902,10 +909,15 @@
         colors: normalizeThemeColors(theme?.colors || {}),
         themeFields: theme?.themeFields || {},
         themeArchive: theme?.themeArchive || null,
+        resourceBindings: theme?.resourceBindings || {},
+        defaultResourceBindings: theme?.defaultResourceBindings || {},
+        previewResources: theme?.previewResources || null,
         backgroundImage: String(theme?.backgroundImage || ""),
         backgroundImageObject: stripDraftBackgroundObject(theme?.backgroundImageObject)
       }));
-      return JSON.stringify({ selectedThemeId: String(selectedThemeId || ""), themes: normalized });
+      return JSON.stringify({ selectedThemeId: String(selectedThemeId || ""), themes: normalized,
+        globalIconThemeId: state.globalIconThemeId, globalFontSetId: state.globalFontSetId,
+        fontSets: state.fontSetCatalog });
     } catch (_) {
       return "";
     }
@@ -1258,6 +1270,7 @@
       sourceLabel: "输入法内置",
       themeFields: deepClone(preset.themeFields || {}),
       previewResources: deepClone(preset.previewResources || null),
+      themeArchive: deepClone(preset.themeArchive || null),
       colors: normalizeThemeColors(deepClone(preset.colors)),
       backgroundImage: typeof preset.backgroundImage === "string" ? preset.backgroundImage : ""
     }));
@@ -1280,6 +1293,81 @@
     return [localTheme].concat(appThemes);
   }
 
+  function createBuiltinFontSetCatalog() {
+    const entries = [{ id: "font-default", name: "Default（系统字体）", builtin: true, profile: {}, files: {} }];
+    const seen = new Set();
+    APP_THEME_PRESETS.forEach((preset) => {
+      if (!preset.previewResources?.fontSet) return;
+      const id = "builtin-font-" + (preset.themeArchive?.id || preset.name);
+      if (seen.has(id)) return;
+      seen.add(id);
+      entries.push({ id, name: preset.themeArchive?.manifest?.fontSet?.name || preset.name,
+        builtin: true, profile: deepClone(preset.previewResources.fontSet), files: deepClone(preset.previewResources.fontFiles || {}),
+        themeArchive: deepClone(preset.themeArchive || null) });
+    });
+    return entries;
+  }
+
+  function themeFamily(theme) {
+    return theme?.themeArchive?.manifest ? state.themeCatalog.filter(item => item.themeArchive?.id === theme.themeArchive.id) : [theme];
+  }
+
+  function globalThemeResource(kind) {
+    return kind === "icons"
+      ? state.iconThemeCatalog.find(item => item.id === state.globalIconThemeId) || state.iconThemeCatalog[0]
+      : state.fontSetCatalog.find(item => item.id === state.globalFontSetId) || state.fontSetCatalog[0];
+  }
+
+  function effectiveThemeResource(kind, theme = currentThemeEntry()) {
+    const catalog = kind === "icons" ? state.iconThemeCatalog : state.fontSetCatalog;
+    if (Object.hasOwn(theme?.resourceBindings || {}, kind)) {
+      const id = theme.resourceBindings[kind];
+      return (id && catalog.find(item => item.id === id)) || globalThemeResource(kind);
+    }
+    const id = theme?.defaultResourceBindings?.[kind];
+    if (id) return catalog.find(item => item.id === id) || globalThemeResource(kind);
+    // A package default is one whole resource, never a per-slot/per-role merge.
+    if (kind === "icons" && theme?.previewResources?.iconTheme) return theme.previewResources.iconTheme;
+    if (kind === "fonts" && theme?.previewResources?.fontSet) return {
+      profile: theme.previewResources.fontSet, files: theme.previewResources.fontFiles || {}, themeArchive: theme.themeArchive,
+      name: theme.themeArchive?.manifest?.fontSet?.name || "包内字体"
+    };
+    return globalThemeResource(kind);
+  }
+
+  function setThemeResourceBinding(kind, id, theme = currentThemeEntry()) {
+    themeFamily(theme).filter(Boolean).forEach(item => {
+      item.resourceBindings = { ...(item.resourceBindings || {}), [kind]: id || null };
+    });
+  }
+
+  function registerBundleResources(themeData, includeIcons = true, includeFonts = true) {
+    const sources = themeData.bundleThemes || [themeData];
+    const source = sources[0];
+    const defaults = { ...(source.defaultResourceBindings || {}) };
+    if (includeIcons && source.previewResources?.iconTheme && !defaults.icons) {
+      const raw = source.previewResources.iconTheme;
+      const id = "custom-icon-" + generateUuidString();
+      const base = raw.name || source.themeArchive?.manifest?.iconTheme?.name || "导入图标";
+      let name = base, index = 2;
+      while (state.iconThemeCatalog.some(item => item.name === name)) name = base + " (" + index++ + ")";
+      state.iconThemeCatalog.unshift({ id, name, author: raw.author || "", version: raw.version || 1, builtin: false,
+        ...normalizeIconThemeMetadata(raw), thumbnailSvg: readIconThemeThumbnail(raw), icons: deepClone(raw.icons || {}) });
+      defaults.icons = id;
+    }
+    if (includeFonts && source.previewResources?.fontSet && !defaults.fonts) {
+      const id = "custom-font-" + generateUuidString();
+      const base = source.themeArchive?.manifest?.fontSet?.name || "导入字体";
+      let name = base, index = 2;
+      while (state.fontSetCatalog.some(item => item.name === name)) name = base + " (" + index++ + ")";
+      state.fontSetCatalog.unshift({ id, name, builtin: false, profile: deepClone(source.previewResources.fontSet),
+        files: deepClone(source.previewResources.fontFiles || {}), themeArchive: deepClone(source.themeArchive || null) });
+      defaults.fonts = id;
+    }
+    sources.forEach(item => { item.defaultResourceBindings = { ...defaults }; });
+    return defaults;
+  }
+
   function currentThemeEntry() {
     return state.themeCatalog.find((item) => item.id === state.selectedThemeId) || state.themeCatalog[0];
   }
@@ -1289,7 +1377,7 @@
   }
 
   function updateThemeManageButtonsVisibility(editable) {
-    ["theme-rename-custom", "theme-delete-custom", "theme-import-background", "theme-clear-background"].forEach((id) => {
+    ["theme-rename-custom", "theme-delete-custom", "theme-import-background", "theme-clear-background", "theme-select-bar-image", "theme-clear-bar-image"].forEach((id) => {
       const btn = el(id);
       if (btn) btn.hidden = !editable;
     });
@@ -1607,7 +1695,8 @@
   }
 
   function copyThemeCompatibilityState(theme) {
-    return { themeFields: deepClone(theme.themeFields || {}), previewResources: theme.previewResources ? deepClone(theme.previewResources) : null, themeArchive: theme.themeArchive ? deepClone(theme.themeArchive) : null };
+    return { themeFields: deepClone(theme.themeFields || {}), previewResources: theme.previewResources ? deepClone(theme.previewResources) : null, themeArchive: theme.themeArchive ? deepClone(theme.themeArchive) : null,
+      resourceBindings: deepClone(theme.resourceBindings || {}), defaultResourceBindings: deepClone(theme.defaultResourceBindings || {}) };
   }
 
   function syncThemeJsonFromState() {
@@ -2129,7 +2218,7 @@
   }
 
   function collectRetainedDraftAssetIds() {
-    const ids = new Set(state.themeCatalog.flatMap(themeDraftAssetIds));
+    const ids = new Set([...state.themeCatalog, ...state.fontSetCatalog].flatMap(themeDraftAssetIds));
     const snapshots = [...history.undoStack, ...history.redoStack];
     try { snapshots.push(localStorage.getItem(DRAFT_KEY)); } catch (_) {}
     snapshots.forEach((raw) => {
@@ -2240,8 +2329,25 @@
     };
   }
 
-  function addImportedThemeEntry(themeData, sourceLabel = "已导入主题") {
+  function addImportedThemeEntry(themeData, sourceLabel = "已导入主题", options = {}) {
+    const components = options.components || "both";
     const sources = themeData.bundleThemes || [themeData];
+    if (components === "icons" && !sources[0]?.previewResources?.iconTheme) throw new Error("该文件没有图标组件");
+    const defaults = registerBundleResources(themeData, components !== "appearance", components !== "icons");
+    renderIconThemeList();
+    if (components === "icons") {
+      renderIconThemeList();
+      renderThemeResourceControls(currentThemeEntry());
+      syncThemeJsonFromState();
+      setStatus("icon-theme-editor-status", "图标组件已加入独立编辑目录；全局选择未改变", "ok");
+      return { name: state.iconThemeCatalog.find(item => item.id === defaults.icons)?.name || "图标组件" };
+    }
+    if (components === "appearance") sources.forEach(source => {
+      source.previewResources = { ...(source.previewResources || {}) };
+      delete source.previewResources.iconTheme;
+      source.resourceBindings = { ...(source.resourceBindings || {}), icons: null };
+      if (source.themeArchive?.manifest) delete source.themeArchive.manifest.iconTheme;
+    });
     const occupied = new Set(state.themeCatalog.map((item) => item.name));
     const imported = sources.map((source) => {
       const base = source.name || "Imported Theme";
@@ -2258,8 +2364,9 @@
       };
     });
     imported.forEach((theme) => registerThemeAssetForBackground(theme.backgroundImageObject, theme.backgroundImage));
+    const previousThemeId = state.selectedThemeId;
     state.themeCatalog.unshift(...imported);
-    state.selectedThemeId = imported[0].id;
+    if (options.select !== false) state.selectedThemeId = imported[0].id;
     renderThemeList();
     renderThemeEditor();
     syncThemeJsonFromState();
@@ -3197,7 +3304,62 @@
     syncThemeJsonHeight();
   }
 
+  function renderThemeResourceControls(theme) {
+    const root = el("theme-resource-controls");
+    if (!root || !theme) return;
+    const controls = [["icons", "图标主题", state.iconThemeCatalog, state.globalIconThemeId],
+      ["fonts", "字体集", state.fontSetCatalog, state.globalFontSetId]];
+    root.innerHTML = controls.map(([kind, label, catalog, globalId]) => {
+      const options = catalog.map(item => '<option value="' + escapeAttr(item.id) + '">' + escapeHtml(item.name) + '</option>').join("");
+      const binding = Object.hasOwn(theme.resourceBindings || {}, kind) ? theme.resourceBindings[kind] || "" : "@package";
+      const effective = effectiveThemeResource(kind, theme);
+      return '<div class="form-row"><label for="theme-global-' + kind + '">网页全局' + label + '</label>' +
+        '<select id="theme-global-' + kind + '" data-resource-global="' + kind + '">' + options + '</select></div>' +
+        '<div class="form-row"><label for="theme-binding-' + kind + '">当前家族' + label + '</label>' +
+        '<select id="theme-binding-' + kind + '" data-resource-binding="' + kind + '"><option value="@package">采用包默认（无组件时跟随全局）</option>' +
+        '<option value="">解除绑定 · 跟随最新全局</option>' + options + '</select>' +
+        '<button type="button" data-resource-unlink="' + kind + '">解除' + label + '绑定</button>' +
+        '<span class="hint" id="theme-effective-' + kind + '">有效：' + escapeHtml(effective?.name || "包内" + label) + '</span></div>';
+    }).join("");
+    const refresh = () => { renderThemeResourceControls(theme); syncThemeJsonFromState(); syncLayoutUiFromState(); };
+    controls.forEach(([kind, _label, _catalog, globalId]) => {
+      const global = el("theme-global-" + kind);
+      const bound = el("theme-binding-" + kind);
+      global.value = globalId;
+      bound.value = Object.hasOwn(theme.resourceBindings || {}, kind) ? theme.resourceBindings[kind] || "" : "@package";
+      global.addEventListener("change", () => {
+        if (kind === "icons") state.globalIconThemeId = global.value;
+        else state.globalFontSetId = global.value;
+        refresh();
+      });
+      bound.addEventListener("change", () => {
+        if (bound.value === "@package") themeFamily(theme).forEach(item => { if (item.resourceBindings) delete item.resourceBindings[kind]; });
+        else setThemeResourceBinding(kind, bound.value, theme);
+        refresh();
+      });
+    });
+    root.querySelectorAll("[data-resource-unlink]").forEach(button => button.addEventListener("click", () => {
+      setThemeResourceBinding(button.dataset.resourceUnlink, null, theme); refresh();
+    }));
+    const font = effectiveThemeResource("fonts", theme);
+    const fontEditor = el("theme-fontset-json");
+    if (fontEditor) { fontEditor.value = prettyJson(font?.profile || {}); fontEditor.readOnly = !!font?.builtin || !font?.id; }
+    const manage = el("theme-fontset-manage");
+    if (manage) {
+      const previous = manage.value;
+      manage.innerHTML = state.fontSetCatalog.map(item => '<option value="' + escapeAttr(item.id) + '">' + escapeHtml(item.name) + '</option>').join("");
+      manage.value = state.fontSetCatalog.some(item => item.id === previous) ? previous : font?.id || "font-default";
+      const selected = state.fontSetCatalog.find(item => item.id === manage.value);
+      if (fontEditor && selected) { fontEditor.value = prettyJson(selected.profile || {}); fontEditor.readOnly = !!selected.builtin; }
+      manage.onchange = () => {
+        const selected = state.fontSetCatalog.find(item => item.id === manage.value);
+        fontEditor.value = prettyJson(selected?.profile || {}); fontEditor.readOnly = !!selected?.builtin;
+      };
+    }
+  }
+
   function renderThemeCompatibilityControls(theme, editable) {
+    renderThemeResourceControls(theme);
     const card = el("theme-compatibility-card");
     const colors = el("theme-extended-colors");
     const fields = el("theme-extension-fields");
@@ -3250,21 +3412,13 @@
     fields.innerHTML = Object.entries(themeBooleanFields).map(([key, [label, fallback]]) =>
       '<div class="form-row"><label><input type="checkbox" data-theme-flag="' + key + '" ' +
       ((themeFields[key] ?? fallback) ? 'checked' : '') + '> ' + escapeHtml(label) + '</label></div>'
-    ).join("") + Object.entries(themeBindingFields).map(([key, label]) =>
-      '<div class="form-row"><label for="theme-field-' + key + '">' + escapeHtml(label) + '</label>' +
-      '<input type="text" id="theme-field-' + key + '" data-theme-binding="' + key + '" value="' +
-      escapeAttr(themeFields[key] ?? '') + '" placeholder="未绑定"></div>'
     ).join("");
     fields.querySelectorAll("[data-theme-flag]").forEach((input) => input.addEventListener("change", () => {
       themeFields[input.dataset.themeFlag] = input.checked;
       sync();
     }));
-    fields.querySelectorAll("[data-theme-binding]").forEach((input) => input.addEventListener("change", () => {
-      themeFields[input.dataset.themeBinding] = input.value.trim() || null;
-      sync();
-    }));
     const refs = collectThemeSurfacePaths(themeFields);
-    const missing = refs.filter((ref) => !state.draftAssetById.get(theme.themeArchive?.assets?.[theme.themeArchive?.references?.[ref]])?.url);
+    const missing = refs.filter((ref) => !resolveThemePreviewAsset(theme, ref));
     const bundle = theme.themeArchive?.manifest;
     const label = bundle ? '集合包「' + bundle.name + '」 · 当前' + (theme.isDark ? '深色' : '浅色') + '配色；完整包导出包含其它配色与附带组件。' : '';
     setStatus("theme-resource-status", label + '贴图引用 ' + refs.length + ' 项。' +
@@ -3419,6 +3573,66 @@
     syncLayoutUiFromState();
     setStatus("random-theme-status", `已复制为自定义主题:${name}`, "ok");
   }
+  async function setToolbarSurfaceImage(file, theme = currentThemeEntry()) {
+    if (!theme || theme.builtin) throw new Error("请先复制为自定义主题");
+    if (!/\.png$/i.test(file.name) || file.size > 16 * 1024 * 1024) throw new Error("工具栏仅接受 PNG / .9.png，最大 16 MiB");
+    const signature = new Uint8Array(await file.slice(0, 24).arrayBuffer());
+    if (signature.length < 24 || [137, 80, 78, 71, 13, 10, 26, 10].some((byte, index) => signature[index] !== byte)) throw new Error("不是有效 PNG");
+    const view = new DataView(signature.buffer);
+    const width = view.getUint32(16), height = view.getUint32(20);
+    if (!width || !height || width > 2048 || height > 2048) throw new Error("工具栏 PNG 边长不能超过 2048");
+    const url = URL.createObjectURL(file);
+    try {
+      await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => image.naturalWidth && image.naturalHeight ? resolve() : reject(new Error("empty PNG"));
+        image.onerror = reject;
+        image.src = url;
+      });
+    } catch (error) { URL.revokeObjectURL(url); throw new Error("PNG 解码失败"); }
+    const archive = theme.themeArchive || (theme.themeArchive = { assets: {}, references: {} });
+    archive.assets ||= {}; archive.references ||= {};
+    const suffix = /\.9\.png$/i.test(file.name) ? ".9.png" : ".png";
+    const ref = "web-bar-" + generateUuidString() + suffix;
+    const path = archive.definitionPath?.includes("/") ? archive.definitionPath.slice(0, archive.definitionPath.lastIndexOf("/") + 1) + ref : ref;
+    registerDraftBackgroundAsset(url, file, "theme-resource");
+    archive.assets[path] = state.draftAssetIdByUrl.get(url);
+    archive.references[ref] = path;
+    theme.themeFields ||= {};
+    theme.themeFields.surfaceImages = { ...(theme.themeFields.surfaceImages || {}), BAR: ref };
+    theme.themeFields.barUsesSurfaceImage = true;
+    if (theme.previewResources?.surfaces) delete theme.previewResources.surfaces[ref];
+    return { width, height };
+  }
+
+  function validateFontSetProfile(profile) {
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) throw new Error("字体集必须是对象");
+    const object = value => value && typeof value === "object" && !Array.isArray(value);
+    const refs = (value, key) => {
+      if (typeof value !== "string" && !(Array.isArray(value) && value.every(item => typeof item === "string"))) {
+        throw new Error("字体引用必须是字符串或字符串数组：" + key);
+      }
+    };
+    const size = (value, key) => {
+      if (!["number", "string"].includes(typeof value) || String(value).trim() === "" ||
+        !Number.isFinite(Number(value)) || Number(value) < 8 || Number(value) > 72) throw new Error("字号须为8–72sp的有限数值：" + key);
+    };
+    if (Object.hasOwn(profile, "fonts")) {
+      if (!object(profile.fonts)) throw new Error("fonts 必须是角色对象");
+      Object.entries(profile.fonts).forEach(([key, value]) => refs(value, "fonts." + key));
+    }
+    if (Object.hasOwn(profile, "sizes")) {
+      if (!object(profile.sizes)) throw new Error("sizes 必须是字号对象");
+      Object.entries(profile.sizes).forEach(([key, value]) => size(value, "sizes." + key));
+    }
+    Object.entries(profile).forEach(([key, value]) => {
+      if (key.endsWith("_size")) size(value, key);
+      else if (key === "font" || key.endsWith("_font")) refs(value, key);
+    });
+    // Character ranges, future extension objects and unknown metadata are opaque and retained.
+    return profile;
+  }
+
   function initThemeTab() {
     const list = el("theme-list");
     if (!list) return;
@@ -3489,6 +3703,67 @@
       syncThemeJsonFromState();
       syncLayoutUiFromState();
       setStatus("theme-editor-status", "已删除主题：" + removed.map((item) => item.name).join("、"), "ok");
+    });
+    const resourceRefresh = () => { renderThemeEditor(); syncThemeJsonFromState(); syncLayoutUiFromState(); };
+    el("theme-select-bar-image")?.addEventListener("click", () => { const input = el("theme-bar-image-file"); input.value = ""; input.click(); });
+    el("theme-bar-image-file")?.addEventListener("change", async event => {
+      const theme = currentThemeEntry(), file = event.target.files?.[0];
+      if (!file) return;
+      try {
+        const size = await setToolbarSurfaceImage(file, theme);
+        resourceRefresh();
+        setStatus("theme-editor-status", "工具栏 PNG 已更新（" + size.width + " × " + size.height + "；最大 16 MiB / 2048px）", "ok");
+      } catch (error) { setStatus("theme-editor-status", error.message, "err"); }
+      event.target.value = "";
+    });
+    el("theme-clear-bar-image")?.addEventListener("click", () => {
+      const theme = currentThemeEntry();
+      if (!theme || theme.builtin) return;
+      if (theme.themeFields?.surfaceImages) delete theme.themeFields.surfaceImages.BAR;
+      theme.themeFields ||= {}; theme.themeFields.barUsesSurfaceImage = false;
+      resourceRefresh(); setStatus("theme-editor-status", "工具栏贴图已清除，恢复背景颜色", "ok");
+    });
+    el("theme-fontset-copy")?.addEventListener("click", () => {
+      const source = effectiveThemeResource("fonts");
+      const copy = { ...deepClone(source), id: "custom-font-" + generateUuidString(), builtin: false, name: (source?.name || "字体") + " 副本" };
+      state.fontSetCatalog.unshift(copy); setThemeResourceBinding("fonts", copy.id); resourceRefresh();
+    });
+    el("theme-fontset-apply")?.addEventListener("click", () => {
+      const font = state.fontSetCatalog.find(item => item.id === el("theme-fontset-manage")?.value) || effectiveThemeResource("fonts");
+      if (!font?.id || font.builtin) { setStatus("theme-fontset-status", "请先复制字体集", "err"); return; }
+      try {
+        const profile = validateFontSetProfile(JSON.parse(el("theme-fontset-json").value));
+        font.profile = profile; resourceRefresh(); setStatus("theme-fontset-status", "已整体替换字体角色与字号", "ok");
+      } catch (error) { setStatus("theme-fontset-status", error.message, "err"); }
+    });
+    el("theme-fontset-rename")?.addEventListener("click", () => {
+      const font = state.fontSetCatalog.find(item => item.id === el("theme-fontset-manage")?.value) || effectiveThemeResource("fonts");
+      if (!font?.id || font.builtin) { setStatus("theme-fontset-status", "内置集合只读，请先复制", "err"); return; }
+      const name = prompt("字体集名称", font.name)?.trim();
+      if (!name) return;
+      if (state.fontSetCatalog.some(item => item !== font && item.name === name)) { setStatus("theme-fontset-status", "字体集名称已存在", "err"); return; }
+      font.name = name; resourceRefresh();
+    });
+    el("theme-fontset-delete")?.addEventListener("click", () => {
+      const font = state.fontSetCatalog.find(item => item.id === el("theme-fontset-manage")?.value) || effectiveThemeResource("fonts");
+      if (!font?.id || font.id === "font-default" || font.builtin) { setStatus("theme-fontset-status", "不能删除系统或内置集合", "err"); return; }
+      const referenced = state.globalFontSetId === font.id || state.themeCatalog.some(theme =>
+        theme.resourceBindings?.fonts === font.id || theme.defaultResourceBindings?.fonts === font.id && !Object.hasOwn(theme.resourceBindings || {}, "fonts"));
+      if (referenced) { setStatus("theme-fontset-status", "字体集仍被全局或主题引用，请先解除绑定并更换全局集合", "err"); return; }
+      state.fontSetCatalog = state.fontSetCatalog.filter(item => item.id !== font.id); resourceRefresh();
+    });
+    el("theme-fontset-export")?.addEventListener("click", async () => {
+      try {
+        const font = state.fontSetCatalog.find(item => item.id === el("theme-fontset-manage")?.value) || effectiveThemeResource("fonts");
+        if (window.EditorLibraries) await window.EditorLibraries.ensure(["jszip"]);
+        const zip = new window.JSZip(); zip.file("fontset.json", prettyJson(font?.profile || {}));
+        for (const [name, ref] of Object.entries(font?.files || {})) {
+          const url = state.draftAssetById.get(font.themeArchive?.assets?.[ref])?.url || font.themeArchive?.staticAssets?.[ref] || ref;
+          const response = await fetch(url); if (!response.ok) throw new Error("字体文件缺失：" + name);
+          zip.file("files/" + name, await response.blob());
+        }
+        downloadBlob((font?.name || "fonts").replace(/[\\/:*?"<>|]/g, "_") + ".fontset.zip", await zip.generateAsync({ type: "blob" }));
+      } catch (error) { setStatus("theme-fontset-status", error.message, "err"); }
     });
     el("theme-import-background").addEventListener("click", () => {
       if (!isCurrentThemeEditable()) return;
@@ -3598,7 +3873,9 @@
             if (files.length > 1 && !isZip) throw new Error("批量导入只支持 ZIP 或 .tgskin；JSON 与二维码图片请单独导入");
             if (isZip || isJson) {
               const themeData = isZip ? await decodeThemeFromZipFile(file) : normalizeImportedThemePayload(JSON.parse(await file.text()));
-              addImportedThemeEntry(themeData, isZip ? "已导入完整主题包" : "已导入主题 JSON");
+              addImportedThemeEntry(themeData, isZip ? "已导入完整主题包" : "已导入主题 JSON", {
+                components: isZip ? el("theme-import-components")?.value || "both" : "both", select: false
+              });
               succeeded.push(file.name + (themeData.bundleThemes ? "（" + themeData.bundleThemes.length + " 种配色）" : ""));
             } else {
               await importThemeFromQrLongImage(file);
@@ -3996,6 +4273,25 @@
     return unwrapRows(hasOwnRows ? selected : v.default ?? v[""]);
   }
 
+  // Materialize inherited rows only at the write boundary, never while previewing
+  // a metadata-only owner. Keep filter/aux/vendor overrides on that same owner.
+  function getWritableRows(base = state.selectedBase, submode = state.selectedSubmode) {
+    if (state.editingSplit && base !== TEXT_EDITOR_LAYOUT_NAME) {
+      if (!getVariantRows(base, submode)) setVariantRows(base, submode, deepClone(getRows(base, submode)));
+    } else if (submode !== DEFAULT_SUBMODE && base !== TEXT_EDITOR_LAYOUT_NAME) {
+      const selected = state.layout[base]?.[submode];
+      if (!isRows(selected) && !(selected && (isRows(selected.default) || isRows(selected[""])))) {
+        setRows(base, submode, deepClone(getRows(base, submode)));
+      }
+    } else {
+      const selected = state.layout[base];
+      if (!isRows(selected) && !(selected && (isRows(selected.default) || isRows(selected[""])))) {
+        setRows(base, DEFAULT_SUBMODE, []);
+      }
+    }
+    return getRows(base, submode);
+  }
+
   function getRowsByEntryKey(key) {
     const parsed = parseEntryKey(key);
     return getRows(parsed.base, parsed.submode);
@@ -4012,14 +4308,19 @@
       if (isRows(existing) || !existing || typeof existing !== "object") {
         state.layout[base] = rows;
       } else {
-        existing.default = rows;
+        if (Object.hasOwn(existing, "") && !Object.hasOwn(existing, DEFAULT_SUBMODE)) existing[""] = rows;
+        else existing.default = rows;
       }
       return;
     }
     if (!state.layout[base] || isRows(state.layout[base])) {
       state.layout[base] = { default: isRows(state.layout[base]) ? state.layout[base] : [] };
     }
-    state.layout[base][submode] = rows;
+    const existing = state.layout[base][submode];
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+      if (Object.hasOwn(existing, "") && !Object.hasOwn(existing, DEFAULT_SUBMODE)) existing[""] = rows;
+      else existing.default = rows;
+    } else state.layout[base][submode] = rows;
   }
 
   function getMetaContainer(base, submode = state.selectedSubmode, create = false) {
@@ -4113,10 +4414,10 @@
   }
 
   // Rewrite against the original snapshot, preserving opaque metadata and all variants.
-  function transformLayoutObject(value, owner, known, path, labelChange = null) {
-    if (Array.isArray(value)) return value.map(v => transformLayoutObject(v, owner, known, path, labelChange));
+  function transformLayoutObject(value, owner, known, path, labelChange = null, afterKnown = null) {
+    if (Array.isArray(value)) return value.map(v => transformLayoutObject(v, owner, known, path, labelChange, afterKnown));
     if (!value || typeof value !== "object") return value;
-    const result = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, transformLayoutObject(v, owner, known, path, labelChange)]));
+    const result = Object.fromEntries(Object.entries(value).map(([key, v]) => [key, transformLayoutObject(v, owner, known, path, labelChange, afterKnown)]));
     const raw = layoutLayerTarget(value);
     if (raw) {
       const resolved = resolveLayoutObjectTarget(raw, parseEntryKey(owner).base, known);
@@ -4124,6 +4425,17 @@
         const next = path(resolved);
         const local = parseEntryKey(path(owner)).base + ":";
         result.target = next.startsWith(local + LAYER_SUBMODE_PREFIX) && (!raw.includes(":") || raw.startsWith(LAYER_SUBMODE_PREFIX)) ? next.slice(local.length) : next;
+      }
+      if (afterKnown) {
+        const base = parseEntryKey(path(owner)).base;
+        const expected = resolved ? path(resolved) : null;
+        if (resolveLayoutObjectTarget(result.target, base, afterKnown) !== expected) {
+          const local = base + ":";
+          const candidates = expected ? [expected, expected.startsWith(local) ? expected.slice(local.length) : "", raw] : [raw];
+          const safe = candidates.find(candidate => candidate && resolveLayoutObjectTarget(candidate, base, afterKnown) === expected);
+          if (!safe) throw new Error(`切层引用身份冲突，无法安全表达：${owner} → ${raw}；未修改布局`);
+          result.target = safe;
+        }
       }
     }
     if (labelChange && parseEntryKey(owner).base === labelChange.base && result.displayText && !Array.isArray(result.displayText) && typeof result.displayText === "object") {
@@ -4147,8 +4459,10 @@
     if ([...known.keys()].some(k => layoutObjectOwns(target, k))) throw new Error("同级名称已存在");
     const path = key => layoutObjectOwns(source, key) ? target + key.slice(source.length) : key;
     const labels = from.submode !== DEFAULT_SUBMODE ? { base: from.base, from: from.submode, to: sub } : null;
-    // Each top-level object has its own context for local macro resolution.
-    const next = Object.fromEntries(Object.entries(state.layout).map(([base, value]) => [path(base), transformLayoutObject(value, base, known, path, labels)]));
+    const afterKnown = new Map([...known].map(([key, value]) => [path(key), value]));
+    // Check every old reference, including unchanged strings captured by a new name.
+    // Recursion covers docked/split/compose and every aux/T9 gesture slot.
+    const next = Object.fromEntries(Object.entries(state.layout).map(([base, value]) => [path(base), transformLayoutObject(value, base, known, path, labels, afterKnown)]));
     if (from.submode !== DEFAULT_SUBMODE) {
       const container = next[from.base];
       container[sub] = container[from.submode];
@@ -4170,12 +4484,20 @@
         value = isRows(original) ? original : Object.fromEntries(Object.entries(original).filter(([k]) => k === META_KEY || k === DEFAULT_SUBMODE || k === "" || isVariantSubLayoutKey(k)));
       }
       if (isRows(value)) value = { default: value };
+      const portrait = resolveEffectivePreviewHeightPercent(false, base, submode);
+      const landscape = resolveEffectivePreviewHeightPercent(true, base, submode);
       const meta = value[META_KEY] || (value[META_KEY] = {});
       const inherited = getMetaContainer(base, DEFAULT_SUBMODE) || {};
       meta.candidate_filter_mode = getCandidateFilterMode(base, submode);
-      for (const field of [HEIGHT_KEY, HEIGHT_KEY_LANDSCAPE]) if (!Object.hasOwn(meta, field) && Object.hasOwn(inherited, field)) meta[field] = deepClone(inherited[field]);
+      // Runtime resolves landscape → portrait within each owner, before its parent.
+      // Only freeze configured effective values, never the user's global settings.
+      if (portrait != null) meta[HEIGHT_KEY] = portrait;
+      if (landscape != null) meta[HEIGHT_KEY_LANDSCAPE] = landscape;
       if (!Object.hasOwn(meta, AUX_BAR_KEY)) meta[AUX_BAR_KEY] = inherited[AUX_BAR_KEY] == null ? null : deepClone(inherited[AUX_BAR_KEY]);
-      if (!Object.hasOwn(value, DEFAULT_SUBMODE)) value.default = deepClone(getRowsDockedRows(base, submode));
+      if (!Object.hasOwn(value, DEFAULT_SUBMODE) && !Object.hasOwn(value, "")) {
+        const rows = getRowsDockedRows(base, submode);
+        if (rows.length) value.default = deepClone(rows);
+      }
       if (!Object.hasOwn(value, VARIANT_SUBMODE_PREFIX + SPLIT_VARIANT_KEY)) {
         const split = getVariantRows(base, submode) ?? getVariantRows(base, DEFAULT_SUBMODE);
         if (split) value[VARIANT_SUBMODE_PREFIX + SPLIT_VARIANT_KEY] = deepClone(split);
@@ -4228,13 +4550,21 @@
       const mapped = path(key);
       if (destinations.has(mapped)) throw new Error("依赖名称冲突：" + mapped);
       destinations.add(mapped);
-      if (key !== source && (layoutObjectOwns(target, mapped) || layoutObjectOwns(mapped, target) || [...existing.keys()].some(k => layoutObjectOwns(mapped, k)))) throw new Error("同名依赖，拒绝覆盖：" + mapped);
+      const attachedDependency = !child && sourceChild && mapped.startsWith(target + ":") && key.startsWith(snapshot.base + ":");
+      if (key !== source && ((!attachedDependency && layoutObjectOwns(target, mapped)) || layoutObjectOwns(mapped, target) || [...existing.keys()].some(k => layoutObjectOwns(mapped, k)))) throw new Error("同名依赖，拒绝覆盖：" + mapped);
+    }
+    const afterKnown = new Map(existing);
+    for (const key of include) {
+      afterKnown.set(path(key), dependencyValue(key));
+      if (!snapshot.defaultOnly || key !== source) {
+        for (const [nested, value] of sourceKnown) if (layoutObjectOwns(key, nested)) afterKnown.set(path(nested), value);
+      }
     }
     const next = deepClone(state.layout);
     for (const key of include) {
       const mapped = path(key), id = parseEntryKey(mapped);
       const labelChange = snapshot.submode !== DEFAULT_SUBMODE && child ? { base: snapshot.base, from: snapshot.submode, to: dest.submode } : null;
-      const value = transformLayoutObject(dependencyValue(key), key, sourceKnown, path, labelChange);
+      const value = transformLayoutObject(dependencyValue(key), key, sourceKnown, path, labelChange, afterKnown);
       if (id.submode === DEFAULT_SUBMODE) next[id.base] = value;
       else {
         if (isRows(next[id.base])) next[id.base] = { default: next[id.base] };
@@ -4247,6 +4577,13 @@
     normalizeLayoutObject(next);
     const addedKnown = layoutObjectIndex(next);
     if (dest.base === TEXT_EDITOR_LAYOUT_NAME && [...addedKnown.keys()].some(k => k.startsWith(dest.base + ":"))) throw new Error("文本编辑底栏不支持子布局");
+    if (child) {
+      for (const landscape of [false, true]) {
+        const sourceHeight = previewHeightPercentOf(snapshot.value, landscape);
+        const targetHeight = previewHeightPercentOf(addedKnown.get(target), landscape) ?? previewHeightPercentOf(next[dest.base], landscape);
+        if (sourceHeight == null && targetHeight != null) throw new Error("源高度跟随全局，目标父布局有高度覆盖；当前格式无法禁止继承，请粘贴为顶层布局（未修改数据）");
+      }
+    }
     for (const key of destinations) {
       const value = addedKnown.get(key);
       scanLayoutObject(value, item => {
@@ -4309,8 +4646,8 @@
         subs.forEach((sub) => {
           const rows = unwrapRows(v[sub]);
           validateRows(rows, entryKey(base, sub));
-          // 子布局自己的辅助栏也可能来自旧网页的嵌套 keys 格式。
-          validateAuxBarMeta(v[sub]?.[META_KEY]?.[AUX_BAR_KEY], entryKey(base, sub));
+          // Validate the child owner itself, including metadata-only/filter-only owners.
+          validateMeta(v[sub]?.[META_KEY], entryKey(base, sub));
         });
         // 分体变体条目（__variant__:split）：行数组或 {__meta__, default}
         variantKeys.forEach((variantKey) => {
@@ -4327,6 +4664,100 @@
       }
     });
     return obj;
+  }
+
+  // Non-mutating sending contract: validate before tolerant editor normalization.
+  // Match LayoutTransferValidation, with the supported Foxy ReturnKey ref exception.
+  function validateLayoutTransfer(document) {
+    const object = value => value && typeof value === "object" && !Array.isArray(value);
+    const fail = message => { throw new Error(message); };
+    const gestures = ["tap", "longPress", "swipe", "swipeUp", "swipeDown"];
+    function key(value, path, override = false) {
+      if (!object(value)) fail(`${path} 必须是按键对象`);
+      const foxyReturn = !Object.hasOwn(value, "type") && value.ref === "rime.KP_Enter";
+      if (foxyReturn) {
+        const normalized = { ...value, type: "ReturnKey" };
+        delete normalized.override;
+        if (object(value.override)) for (const [field, item] of Object.entries(value.override)) if (!Object.hasOwn(normalized, field)) normalized[field] = item;
+        delete normalized.ref;
+        if (object(normalized.swipe) && (Object.hasOwn(normalized.swipe, "up") || Object.hasOwn(normalized.swipe, "down"))) {
+          const swipe = normalized.swipe;
+          delete normalized.swipe;
+          if (object(swipe.up) && !Object.hasOwn(normalized, "swipeUp")) normalized.swipeUp = swipe.up;
+          if (object(swipe.down) && !Object.hasOwn(normalized, "swipeDown")) normalized.swipeDown = swipe.down;
+        }
+        // Validate the parser's effective key, not just the wrapper carrying ref.
+        return key(normalized, path, override);
+      }
+      if ((!override || Object.hasOwn(value, "type")) && (typeof value.type !== "string" || !value.type.trim())) fail(`${path} 缺少有效 type`);
+      if (value.iconSlot != null && typeof value.iconSlot !== "string") fail(`${path} 的 iconSlot 必须是字符串`);
+      if (value.displayText != null && typeof value.displayText !== "string" && !(object(value.displayText) && Object.values(value.displayText).every(label => typeof label === "string"))) fail(`${path} 的 displayText 必须是字符串或字符串映射`);
+      if (value.composeOverride != null) {
+        if (override) fail(`${path} 的合成覆盖不能嵌套`);
+        key(value.composeOverride, `${path}.composeOverride`, true);
+      }
+      for (const action of gestures) {
+        const steps = object(value[action]) ? value[action].macro : null;
+        if (steps != null && (!Array.isArray(steps) || !steps.every(object))) fail(`${path}.${action}.macro 必须为步骤对象数组`);
+      }
+    }
+    function rows(value, path) {
+      if (!Array.isArray(value) || !value.length) fail(`${path} 应为非空行数组`);
+      value.forEach((row, r) => {
+        if (!Array.isArray(row) || !row.length) fail(`${path} 第 ${r + 1} 行应为非空按键数组`);
+        row.forEach((value, i) => key(value, `${path} 第 ${r + 1} 行第 ${i + 1} 键`));
+      });
+    }
+    function owner(value, path, baseEntry = true, split = false) {
+      if (Array.isArray(value)) return rows(value, path);
+      if (!object(value)) fail(`${path} 应为布局对象或行数组`);
+      if (Object.hasOwn(value, META_KEY)) {
+        const meta = value[META_KEY];
+        if (!object(meta)) fail(`${path} 的 __meta__ 必须是对象`);
+        for (const field of [HEIGHT_KEY, HEIGHT_KEY_LANDSCAPE]) {
+          const raw = meta[field];
+          if (raw != null && (!/^[+-]?\d+$/.test(String(raw)) || !Number.isInteger(Number(raw)) || Number(raw) < 10 || Number(raw) > 90)) fail(`${path} 的 ${field} 必须为 10..90 整数`);
+        }
+        if (meta[AUX_BAR_KEY] != null) {
+          const bar = meta[AUX_BAR_KEY];
+          if (!object(bar)) fail(`${path} 的 aux_bar 必须是对象或 null`);
+          for (const config of [bar, object(bar.t9) ? bar.t9 : {}]) {
+            if (config.keys == null) continue;
+            if (!Array.isArray(config.keys)) fail(`${path} 的辅助栏按键必须是数组`);
+            config.keys.forEach((value, i) => key(value, `${path} 辅助栏第 ${i + 1} 键`));
+          }
+        }
+      }
+      if (Object.hasOwn(value, DEFAULT_SUBMODE) && Object.hasOwn(value, "")) fail(`${path} 有两个默认排列`);
+      let content = !split && Object.hasOwn(value, META_KEY);
+      for (const [label, child] of Object.entries(value)) {
+        const childPath = `${path}:${label}`;
+        if (label === META_KEY) continue;
+        if (label === DEFAULT_SUBMODE || label === "") rows(child, childPath);
+        else if (label === VARIANT_SUBMODE_PREFIX + SPLIT_VARIANT_KEY) {
+          if (split) fail(`${childPath} 的分体排列不能嵌套`);
+          owner(child, childPath, false, true);
+        } else {
+          if (!baseEntry || !validLayoutObjectName(label.replace(/^__layer__:/, ""))) fail(`无效的子布局：${childPath}`);
+          owner(child, childPath, false, false);
+        }
+        content = true;
+      }
+      if (!content) fail(`${path} 缺少有效排列`);
+    }
+    if (!object(document) || !Object.keys(document).length) fail("至少需要一个布局");
+    for (const [base, value] of Object.entries(document)) {
+      if (base !== DEFAULT_SUBMODE && !validLayoutObjectName(base)) fail(`无效的布局名：${base}`);
+      owner(value, base);
+    }
+    return document;
+  }
+
+  function layoutDocumentForTransfer() {
+    const document = deepClone(state.layout);
+    validateLayoutTransfer(document);
+    normalizeLayoutObject(document);
+    return validateLayoutTransfer(document);
   }
 
   function validateRows(rows, name) {
@@ -4983,6 +5414,7 @@
     const landscapeInput = el("layout-height-override-landscape");
     if (landscapeInput) landscapeInput.value = getHeightOverrideLandscape();
     syncSplitModeCheckbox();
+    renderLayoutObjectControls();
   }
 
   // 键盘高度 override 的缩放系数：相对当前方向的基准百分比
@@ -5327,10 +5759,8 @@
     return read(slot) || (/^keys\.letter\.lowercase\.[a-z]$/.test(slot) ? read("keys.letter." + slot.slice(-1)) : null);
   }
 
-  function previewIconThemeForSlot(slot) {
-    const skin = currentThemeEntry();
-    const bundled = skin?.previewResources?.iconTheme;
-    return resolvePreviewIconValue(bundled, slot, !!skin?.isDark) ? bundled : currentIconThemeEntry();
+  function previewIconThemeForSlot(_slot) {
+    return effectiveThemeResource("icons");
   }
 
   function iconThemeValueForSlot(slot) {
@@ -6022,7 +6452,8 @@
     try {
       const path = themeArchiveAssetPath(theme, ref);
       const asset = state.draftAssetById.get(theme.themeArchive?.assets?.[path]);
-      return asset?.url ? { url: asset.url, filename: path } : null;
+      const url = asset?.url || theme.themeArchive?.staticAssets?.[path];
+      return url ? { url, filename: path } : null;
     } catch (_) { return null; }
   }
 
@@ -6110,7 +6541,7 @@
   const previewFontNodes = new WeakMap();
 
   function previewFontProfile(theme = currentThemeEntry()) {
-    return theme?.previewResources?.fontSet || {};
+    return effectiveThemeResource("fonts", theme)?.profile || {};
   }
 
   function previewFontNames(role, theme = currentThemeEntry()) {
@@ -6127,17 +6558,20 @@
   }
 
   function previewFontUrl(theme, name) {
-    const ref = theme?.previewResources?.fontFiles?.[name];
+    const resource = effectiveThemeResource("fonts", theme);
+    const ref = resource?.files?.[name];
     if (!ref) return null;
-    const asset = state.draftAssetById.get(theme.themeArchive?.assets?.[ref]);
-    return asset?.url || (/^(?:data:|blob:|https?:|\.\.?\/)/.test(ref) ? ref : null);
+    const archive = resource.themeArchive || theme?.themeArchive;
+    const asset = state.draftAssetById.get(archive?.assets?.[ref]);
+    return asset?.url || archive?.staticAssets?.[ref] || (/^(?:data:|blob:|https?:|\.\.?\/)/.test(ref) ? ref : null);
   }
 
   function previewFontFamily(role, theme = currentThemeEntry()) {
-    const own = previewFontNames(role, theme);
-    const names = own.length ? own : previewFontNames("font", theme);
-    return names.map(name => previewFontFaces.get(previewFontUrl(theme, name)))
-      .filter(face => face?.ready).map(face => JSON.stringify(face.family)).concat("sans-serif").join(",");
+    const ready = names => names.map(name => previewFontFaces.get(previewFontUrl(theme, name)))
+      .filter(face => face?.ready).map(face => JSON.stringify(face.family));
+    const own = ready(previewFontNames(role, theme));
+    const families = own.length ? own : ready(previewFontNames("font", theme));
+    return families.concat("sans-serif").join(",");
   }
 
   async function ensurePreviewFonts(theme = currentThemeEntry()) {
@@ -6165,8 +6599,11 @@
 
   async function bindPreviewFonts(root, scale = 1) {
     const theme = currentThemeEntry();
+    const fontResource = effectiveThemeResource("fonts", theme);
+    const selection = resource => JSON.stringify([resource?.id || null, resource?.profile || {}, resource?.files || {}]);
+    const fontSelection = selection(fontResource);
     await ensurePreviewFonts(theme);
-    if (theme !== currentThemeEntry() || !root?.isConnected) return;
+    if (theme !== currentThemeEntry() || fontSelection !== selection(effectiveThemeResource("fonts", theme)) || !root?.isConnected) return;
     const roles = [[".layout-key-main", "key_main_font"], [".layout-key-native-alt", "key_alt_font"],
       [".kb-preview-candidate", "cand_font"], [".kb-preview-preedit", "preedit_font"]];
     const profile = previewFontProfile(theme);
@@ -7107,7 +7544,7 @@
     addRowWrap.className = "add-row-wrap";
     addRowWrap.innerHTML = `<button id="layout-add-row-footer" class="add-row-button">新增行</button>`;
     addRowWrap.querySelector("button").addEventListener("click", () => {
-      getRows().push([]);
+      getWritableRows().push([]);
       syncLayoutUiFromState();
     });
     root.appendChild(addRowWrap);
@@ -7153,7 +7590,8 @@
     if (!row) return;
     showSwipeMenu(`第 ${rowIndex + 1} 行操作`, () => context === rowSettingsContext() && getRows()[rowIndex] === row ? row : null, changes => {
       const previousSource = JSON.stringify(getRows());
-      changes.forEach((key, index) => { if (key) row[index] = key; });
+      const writable = getWritableRows()[rowIndex];
+      changes.forEach((key, index) => { if (key) writable[index] = key; });
       layoutWorkspace?.rebindAfterSwipe(previousSource);
       syncLayoutUiFromState(false);
       scheduleHistoryCommit();
@@ -7209,13 +7647,14 @@
       setStatus("layout-row-settings-status", "请选择这一行内的分界位置。", "err");
       return false;
     }
-    row.forEach((key, index) => {
+    const writable = getWritableRows()[session.rowIndex];
+    writable.forEach((key, index) => {
       if (height === null) delete key.rowHeightPercent;
       else key.rowHeightPercent = height;
       if (index === boundary) key.splitAfter = true;
       else delete key.splitAfter;
     });
-    if (state.editingSplit) setSplitRowDisabled(row, el("layout-row-settings-keep-together").checked);
+    if (state.editingSplit) setSplitRowDisabled(writable, el("layout-row-settings-keep-together").checked);
     layoutWorkspace?.clear();
     syncLayoutUiFromState();
     rowSettingsSession = null;
@@ -7224,7 +7663,7 @@
   }
 
   function moveRow(from, to, shouldSync = true) {
-    const rows = getRows();
+    const rows = getWritableRows();
     if (from < 0 || to < 0 || from >= rows.length || to >= rows.length || from === to) return null;
     layoutWorkspace?.clear();
     const [row] = rows.splice(from, 1);
@@ -7234,7 +7673,7 @@
   }
 
   function moveRowToInsertionIndex(from, insertionIndex, shouldSync = true) {
-    const rows = getRows();
+    const rows = getWritableRows();
     if (from < 0 || from >= rows.length) return null;
     const nextIndex = Math.max(0, Math.min(insertionIndex, rows.length - 1));
     if (nextIndex === from) return null;
@@ -7248,7 +7687,7 @@
   function copyLayoutRow(rowIndex) {
     if (state.selectedBase === TEXT_EDITOR_LAYOUT_NAME) return;
     if (layoutWorkspace && !layoutWorkspace.guard(() => copyLayoutRow(rowIndex))) return;
-    const rows = getRows();
+    const rows = getWritableRows();
     if (!rows[rowIndex]) return;
     layoutWorkspace?.clear();
     rows.splice(rowIndex + 1, 0, deepClone(rows[rowIndex]));
@@ -7259,7 +7698,7 @@
     if (layoutWorkspace && !layoutWorkspace.guard(() => deleteRow(rowIndex))) return;
     if (!confirm(`删除第 ${rowIndex + 1} 行？`)) return;
     layoutWorkspace?.clear();
-    getRows().splice(rowIndex, 1);
+    getWritableRows().splice(rowIndex, 1);
     syncLayoutUiFromState();
   }
 
@@ -7271,7 +7710,7 @@
 
   function deleteKey(rowIndex, keyIndex) {
     if (layoutWorkspace && !layoutWorkspace.guard(() => deleteKey(rowIndex, keyIndex))) return;
-    const rows = getRows();
+    const rows = getWritableRows();
     if (!rows[rowIndex] || keyIndex < 0 || keyIndex >= rows[rowIndex].length) return;
     layoutWorkspace?.clear();
     const splitDisabled = rows[rowIndex][0]?.splitRowDisabled === true;
@@ -7758,7 +8197,7 @@
   }
 
   function moveKey(fromRow, fromIndex, toRow, toIndex, shouldSync = true) {
-    const rows = getRows();
+    const rows = getWritableRows();
     if (!rows[fromRow] || !rows[toRow]) return null;
     if (fromIndex < 0 || fromIndex >= rows[fromRow].length) return null;
     layoutWorkspace?.clear();
@@ -8500,12 +8939,12 @@
 
         return;
       }
-      const rows = getRows();
-      if (!rows[rowIndex]) throw new Error("目标行不存在");
+      if (!getRows()[rowIndex]) throw new Error("目标行不存在");
       updateDraftFromMainFields();
       const key = deepClone(keyDialogState.draft || {});
       normalizeRowHeightKey(key);
       normalizeDraftForSaveByAppRules(key);
+      const rows = getWritableRows();
       if (keyIndex >= 0 && keyIndex < rows[rowIndex].length) rows[rowIndex][keyIndex] = key;
       else rows[rowIndex].push(key);
       el("layout-key-dialog").close();
@@ -9726,6 +10165,7 @@
     const uniqueRefs = new Set(parsedAnchors.map((entry) => pointRef(entry.point)));
     if (uniqueRefs.size !== parsedAnchors.length) throw new Error("同一个按键不能设置多个锚点");
 
+    const writableRows = getWritableRows();
     let appliedCount = 0;
     let skippedCount = 0;
     keyColorFields.forEach((field) => {
@@ -9745,7 +10185,7 @@
       const bounds = calculateAnchorBounds(channelAnchors);
 
       points.forEach((point) => {
-        const key = point.key;
+        const key = writableRows[point.rowIndex]?.[point.keyIndex];
         if (!key) return;
         if (field.supportedTypes && !field.supportedTypes.has(key.type)) {
           skippedCount += 1;
@@ -10034,6 +10474,93 @@
       syncLayoutUiFromState();
       return true;
     } catch (error) { setStatus("layout-add-status", error.message, "err"); return false; }
+  }
+
+  let layoutObjectClipboard = null;
+
+  function layoutObjectDisplayName(key) {
+    const { base, submode } = parseEntryKey(key);
+    if (submode !== DEFAULT_SUBMODE) return `${base} / ${submodeDisplayName(submode)}（子布局）`;
+    return `${base}（${base === DEFAULT_SUBMODE ? "共享布局" : "输入法／顶层布局"} · 完整对象）`;
+  }
+
+  function renderLayoutObjectControls() {
+    const select = el("layout-object-select");
+    const known = layoutObjectIndex();
+    const previous = select.value;
+    select.innerHTML = [...known.keys()].map(key => `<option value="${escapeAttr(key)}">${escapeHtml(layoutObjectDisplayName(key))}</option>`).join("");
+    select.value = known.has(previous) ? previous : entryKey(state.selectedBase, state.selectedSubmode);
+    el("layout-object-paste").disabled = !layoutObjectClipboard;
+    el("layout-object-clipboard").textContent = layoutObjectClipboard
+      ? `已复制：${layoutObjectDisplayName(layoutObjectClipboard.source)} · 独立快照（包括复制时的依赖）。仅当前页面，可粘贴后改名；不自动切换或写入其他 IME profile。`
+      : "布局剪贴板为空；复制完整顶层、输入法布局或子布局后再粘贴。仅当前页面，不直接操作其他 IME profile。";
+    const selected = state.layout[state.selectedBase]?.[state.selectedSubmode];
+    const inherited = state.selectedSubmode !== DEFAULT_SUBMODE && !state.editingSplit && !isRows(selected) && !(selected && (isRows(selected.default) || isRows(selected[""])));
+    el("layout-write-scope").textContent = inherited
+      ? `正在预览 ${state.selectedBase} 的基础排列；应用按键、行或拖拽修改前，会先为 ${state.selectedSubmode} 生成专属行副本，不改父布局。高度／筛选／辅助栏仍归当前子布局，未改字段继续继承。`
+      : `排列写入：${entryKey(state.selectedBase, state.selectedSubmode)}${state.editingSplit ? " / 分体排列" : ""}；元数据归当前布局对象。`;
+    el("layout-make-private").hidden = !inherited || !getRows().length;
+  }
+
+  function syncLayoutObjectPasteKind() {
+    el("layout-object-paste-parent-row").hidden = el("layout-object-paste-kind").value === "layout";
+  }
+
+  function openLayoutObjectPasteDialog() {
+    if (!layoutObjectClipboard) return;
+    el("layout-object-paste-source").textContent = `来源快照：${layoutObjectDisplayName(layoutObjectClipboard.source)}`;
+    el("layout-object-paste-kind").value = "layout";
+    el("layout-object-paste-name").value = "";
+    const parent = el("layout-object-paste-parent");
+    parent.innerHTML = baseNames().filter(base => base !== TEXT_EDITOR_LAYOUT_NAME).map(base => `<option value="${escapeAttr(base)}">${escapeHtml(base)}</option>`).join("");
+    if (state.selectedBase !== TEXT_EDITOR_LAYOUT_NAME) parent.value = state.selectedBase;
+    syncLayoutObjectPasteKind();
+    setStatus("layout-object-paste-status", "", "");
+    el("layout-object-paste-dialog").showModal();
+  }
+
+  function pasteLayoutObjectClipboard() {
+    try {
+      if (!layoutObjectClipboard) throw new Error("请先复制布局对象");
+      const kind = el("layout-object-paste-kind").value;
+      const name = el("layout-object-paste-name").value.trim();
+      if (!validLayoutObjectName(name)) throw new Error("名称为空、包含非法字符或使用保留名");
+      const target = kind === "layout" ? name : entryKey(el("layout-object-paste-parent").value, (kind === "layer" ? LAYER_SUBMODE_PREFIX : "") + name);
+      // A root-to-child paste uses the frozen default owner, not nested children.
+      const snapshot = kind !== "layout" && layoutObjectClipboard.submode === DEFAULT_SUBMODE
+        ? layoutObjectClipboard.defaultSnapshot : layoutObjectClipboard;
+      const parsed = parseEntryKey(pasteLayoutObject(snapshot, target));
+      state.selectedBase = parsed.base;
+      state.selectedSubmode = parsed.submode;
+      state.editingSplit = false;
+      syncLayoutUiFromState();
+      el("layout-object-select").value = target;
+      el("layout-object-paste-dialog").close();
+      setStatus("workspace-feedback", `已粘贴 ${layoutObjectDisplayName(target)}；可点“对象改名”继续。尚未保存到 IME。`, "ok");
+      return true;
+    } catch (error) { setStatus("layout-object-paste-status", error.message, "err"); return false; }
+  }
+
+  function renameSelectedLayoutObject() {
+    const source = el("layout-object-select").value;
+    const id = parseEntryKey(source);
+    const old = id.submode === DEFAULT_SUBMODE ? id.base : id.submode.replace(/^__layer__:/, "");
+    const name = prompt(`对象改名：${layoutObjectDisplayName(source)}（引用无法保持原对象身份时拒绝）`, old);
+    if (name == null || name === old) return;
+    try {
+      const target = renameLayoutObject(source, name.trim());
+      const selected = entryKey(state.selectedBase, state.selectedSubmode);
+      const mapped = layoutObjectOwns(source, selected) ? target + selected.slice(source.length) : selected;
+      const parsed = parseEntryKey(mapped);
+      state.selectedBase = parsed.base;
+      state.selectedSubmode = parsed.submode;
+      syncLayoutUiFromState();
+      el("layout-object-select").value = target;
+      setStatus("workspace-feedback", `已改名为 ${layoutObjectDisplayName(target)}；宏仍指向原对象。尚未保存到 IME。`, "ok");
+    } catch (error) {
+      setStatus("layout-json-status", error.message, "err");
+      setStatus("workspace-feedback", error.message, "err");
+    }
   }
 
   function addLayout(nameInput, sourceInput) {
@@ -10698,6 +11225,26 @@
   }
 
   function initLayoutTab() {
+    el("layout-object-copy").addEventListener("click", () => {
+      try {
+        const source = el("layout-object-select").value;
+        const snapshot = captureLayoutObject(source);
+        if (snapshot.submode === DEFAULT_SUBMODE) snapshot.defaultSnapshot = captureLayoutObject(source, true);
+        layoutObjectClipboard = snapshot;
+        renderLayoutObjectControls();
+        setStatus("workspace-feedback", `已复制 ${layoutObjectDisplayName(source)}；请选择“粘贴为新对象”。`, "ok");
+      } catch (error) { setStatus("workspace-feedback", error.message, "err"); }
+    });
+    el("layout-object-paste").addEventListener("click", openLayoutObjectPasteDialog);
+    el("layout-object-rename").addEventListener("click", renameSelectedLayoutObject);
+    el("layout-object-paste-kind").addEventListener("change", syncLayoutObjectPasteKind);
+    el("layout-object-paste-save").addEventListener("click", pasteLayoutObjectClipboard);
+    el("layout-object-paste-cancel").addEventListener("click", () => el("layout-object-paste-dialog").close());
+    el("layout-make-private").addEventListener("click", () => {
+      getWritableRows();
+      syncLayoutUiFromState();
+      setStatus("workspace-feedback", "已生成当前方案的专属行副本，原有元数据保持不变，父布局未修改。", "ok");
+    });
     el("layout-base-select").addEventListener("change", (e) => {
       state.selectedBase = e.target.value;
       state.selectedSubmode = submodeNames(state.selectedBase)[0] || DEFAULT_SUBMODE;
@@ -10830,7 +11377,13 @@
       syncLayoutUiFromState();
     });
     el("layout-download-json").addEventListener("click", () => {
-      downloadFile("TextKeyboardLayout.json", `${exportJsonOneKeyPerLine(normalizeLayoutObject(deepClone(state.layout)))}\n`);
+      try {
+        downloadFile("TextKeyboardLayout.json", `${exportJsonOneKeyPerLine(layoutDocumentForTransfer())}\n`);
+        setStatus("workspace-feedback", "已通过传输校验并导出布局 JSON", "ok");
+      } catch (error) {
+        setStatus("layout-json-status", `导出已阻止：${error.message}`, "err");
+        setStatus("workspace-feedback", `导出已阻止：${error.message}`, "err");
+      }
     });
     el("layout-import-file").addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
@@ -10919,8 +11472,8 @@
 
   function handlePrimaryAddLayout() {
     const sourceSelect = el("layout-add-source");
-    const entries = allEntryKeys();
-    sourceSelect.innerHTML = entries.map((k) => `<option value="${escapeAttr(k)}">${escapeHtml(entryDisplayName(k))}</option>`).join("");
+    const entries = [...layoutObjectIndex().keys()];
+    sourceSelect.innerHTML = entries.map((k) => `<option value="${escapeAttr(k)}">${escapeHtml(layoutObjectDisplayName(k))}</option>`).join("");
     const csNode = el("layout-copy-source");
     sourceSelect.value = (csNode && csNode.value) || entryKey(state.selectedBase, state.selectedSubmode);
     el("layout-add-kind").value = "layout";
@@ -11099,7 +11652,7 @@
     const profile = (el("layout-profile").value || "").trim() || null;
     return {
       profile,
-      json: `${prettyJson(normalizeLayoutObject(deepClone(state.layout)))}\n`
+      json: `${prettyJson(layoutDocumentForTransfer())}\n`
     };
   }
 
@@ -12072,7 +12625,8 @@
     const dir = definition.includes("/") ? definition.slice(0, definition.lastIndexOf("/")) : "";
     const localPath = dir ? dir + "/" + path : path;
     const candidates = [...new Set(theme.themeArchive?.manifest ? [localPath] : [path, localPath])]
-      .filter((candidate) => Object.prototype.hasOwnProperty.call(theme.themeArchive?.assets || {}, candidate));
+      .filter((candidate) => Object.prototype.hasOwnProperty.call(theme.themeArchive?.assets || {}, candidate) ||
+        Object.prototype.hasOwnProperty.call(theme.themeArchive?.staticAssets || {}, candidate));
     if (candidates.length > 1) throw new Error("主题图片路径有歧义：" + ref);
     return candidates[0] || localPath;
   }
@@ -12083,7 +12637,7 @@
 
   async function readThemeArchiveAsset(theme, path) {
     const id = theme.themeArchive?.assets?.[path];
-    const url = state.draftAssetById.get(id)?.url;
+    const url = state.draftAssetById.get(id)?.url || theme.themeArchive?.staticAssets?.[path];
     if (!url) throw new Error("主题资源缺失，请重新导入完整包：" + path);
     const response = await fetch(url);
     if (!response.ok) throw new Error("无法读取主题资源：" + path);
@@ -12095,7 +12649,9 @@
     const family = theme.themeArchive?.manifest
       ? state.themeCatalog.filter((item) => item.themeArchive?.id === theme.themeArchive.id)
       : [];
-    const themes = deepClone(family.length ? family : (theme.bundleThemes || [theme]));
+    const originals = family.length ? family : (theme.bundleThemes || [theme]);
+    const resourceExports = Object.fromEntries(["icons", "fonts"].map(kind => [kind, deepClone(effectiveThemeResource(kind, theme) || null)]));
+    const themes = deepClone(originals);
     if (themes.length === 2 && themes[0].isDark === themes[1].isDark) throw new Error("双模皮肤必须包含一浅一深两种配色");
     theme = themes.find((item) => item.id === theme.id) || themes[0];
     if (window.EditorLibraries) await window.EditorLibraries.ensure(["jszip"]);
@@ -12128,8 +12684,48 @@
       zip.file(path, value, { createFolders: false });
     };
     // Keep every original file, including unknown attachments, with its exact bytes.
-    for (const path of Object.keys(archive?.assets || {})) {
+    for (const path of new Set([...Object.keys(archive?.staticAssets || {}), ...Object.keys(archive?.assets || {})])) {
       write(safeThemeArchivePath(path), await readThemeArchiveAsset(theme, path));
+    }
+    // File export captures the effective two resources. This is a portable package default,
+    // not a claim to persist Android's user binding preferences (the bridge has no such API).
+    if (archive?.manifest || Object.keys(resourceExports.icons?.icons || {}).length || Object.keys(resourceExports.fonts?.profile || {}).length) {
+      const manifest = deepClone(archive?.manifest || { type: "tigcitr_theme_bundle", version: 1,
+        name: theme.name || "Theme", themeEntry: themes[0].themeArchive?.definitionPath || (themes[0].name || "theme").replace(/[\\/:*?"<>|]/g, "_") + ".json" });
+      if (themes.length === 2) manifest.darkThemeEntry = themes[1].themeArchive?.definitionPath || (themes[1].name || "theme-dark").replace(/[\\/:*?"<>|]/g, "_") + ".json";
+      delete manifest.iconTheme;
+      delete manifest.fontSet;
+      const icon = resourceExports.icons;
+      if (icon) {
+        const entry = "web_resources/icons/theme.json";
+        const output = { ...serializeIconThemeForAppFile(icon), name: icon.name || "Icons" };
+        write(entry, prettyJson(output) + "\n");
+        manifest.iconTheme = { name: output.name, entry };
+      }
+      const font = resourceExports.fonts;
+      if (font) {
+        const entry = "web_resources/fonts/fontset.json", filesDir = "web_resources/fonts/files";
+        const profile = font.profile || {};
+        const names = new Set();
+        Object.entries(profile).forEach(([key, raw]) => {
+          if (["faces", "font_faces", "facesEnabled", "font_faces_enabled", "sizes"].includes(key) || key.endsWith("_size")) return;
+          const values = key === "fonts" && raw && typeof raw === "object" ? Object.values(raw) : [raw];
+          values.flatMap(value => Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : []).forEach(value => { if (String(value).trim()) names.add(String(value).trim()); });
+        });
+        for (const name of names) {
+          if (/[\\/:*?"<>|,\u0000-\u001f]/.test(name) || !/\.(ttf|otf|ttc|otc)$/i.test(name)) throw new Error("字体文件名无效：" + name);
+          const ref = font.files?.[name];
+          const asset = state.draftAssetById.get(font.themeArchive?.assets?.[ref]);
+          const url = asset?.url || font.themeArchive?.staticAssets?.[ref] || ref;
+          if (!url) throw new Error("字体文件缺失：" + name);
+          const response = await fetch(url);
+          if (!response.ok) throw new Error("无法读取字体：" + name);
+          write(filesDir + "/" + name, await response.blob());
+        }
+        write(entry, prettyJson(profile) + "\n");
+        manifest.fontSet = { name: font.name || "Fonts", entry, filesDir };
+      }
+      write("manifest.json", prettyJson(manifest) + "\n");
     }
     for (const current of themes) {
       const baseName = (current.name || "theme").replace(/[\\/:*?"<>|]/g, "_");
@@ -13868,13 +14464,18 @@
     }
   }
 
-  let iconSlotDialogState = { slot: "", draftValue: "" };
+  let iconSlotDialogState = { slot: "", draftValue: "", appearance: "base", drafts: {} };
 
-  function showIconSlotDialog(slot) {
+  function showIconSlotDialog(slot, appearance = "base", preserveDrafts = false) {
     const theme = currentIconThemeEntry();
     if (!theme || theme.builtin) return;
-    const currentValue = (theme.icons && theme.icons[slot]) || "";
-    iconSlotDialogState = { slot, draftValue: currentValue };
+    const dark = theme.iconThemeExtra?.dark_icons || theme.dark_icons || {};
+    if (!preserveDrafts) iconSlotDialogState = { slot, appearance, drafts: { base: theme.icons?.[slot] || "", dark: dark[slot] || "" } };
+    iconSlotDialogState.appearance = appearance;
+    const currentValue = iconSlotDialogState.drafts[appearance] || "";
+    iconSlotDialogState.draftValue = currentValue;
+    const mode = el("icon-slot-appearance");
+    if (mode) mode.value = appearance;
     const dialog = el("icon-slot-dialog");
     const title = el("icon-slot-dialog-title");
     if (title) title.textContent = `编辑图标 — ${iconThemeSlotToDisplayName(slot)}`;
@@ -13896,8 +14497,8 @@
       }
     }
 
-    const supportsText = iconThemeSlotSupportsText(slot);
-    const svgOnly = isIconThemeSvgOnlySlot(slot);
+    const supportsText = appearance !== "dark" && iconThemeSlotSupportsText(slot);
+    const svgOnly = appearance === "dark" || isIconThemeSvgOnlySlot(slot);
     const emojiRow = el("icon-slot-emoji-row");
     if (emojiRow) emojiRow.hidden = !supportsText;
     const acceptHint = el("icon-slot-file-hint");
@@ -13926,15 +14527,31 @@
     if (!slot) return;
     if (!theme.icons) theme.icons = {};
     const trimmed = value == null ? "" : value.trim();
-    if (isIconThemeSvgOnlySlot(slot) && trimmed && !isInlineSvgValue(trimmed) && !isInlineXmlDrawableValue(trimmed)) {
+    const darkMode = iconSlotDialogState.appearance === "dark";
+    if (darkMode && trimmed && !isInlineSvgValue(trimmed)) {
+      setStatus("icon-slot-status", "深色覆盖仅接受内联 SVG", "err"); return;
+    }
+    if (darkMode && trimmed && !(theme.icons[slot] || "").trim()) {
+      setStatus("icon-slot-status", "请先保存此槽的非空基础图案，再添加可选深色覆盖", "err"); return;
+    }
+    if (!darkMode && isIconThemeSvgOnlySlot(slot) && trimmed && !isInlineSvgValue(trimmed) && !isInlineXmlDrawableValue(trimmed)) {
       setStatus("icon-slot-status", "该槽位只接受内联 SVG/XML 图标", "err");
       return;
     }
-    if (!trimmed) {
-      delete theme.icons[slot];
+    const extra = theme.iconThemeExtra || (theme.iconThemeExtra = {});
+    const overrides = { ...(extra.dark_icons || theme.dark_icons || {}) };
+    if (darkMode) {
+      if (trimmed) overrides[slot] = trimmed;
+      else delete overrides[slot];
     } else {
-      theme.icons[slot] = trimmed;
+      // Native editor rule: only a real base change invalidates this slot's old dark art.
+      if ((theme.icons[slot] || "") !== trimmed) delete overrides[slot];
+      if (!trimmed) delete theme.icons[slot];
+      else theme.icons[slot] = trimmed;
     }
+    delete theme.dark_icons;
+    extra.dark_icons = overrides;
+    iconSlotDialogState.drafts[iconSlotDialogState.appearance || "base"] = trimmed;
     iconSlotDialogState.draftValue = value || "";
     renderIconThemeSlots();
     renderIconThemeList();
@@ -13967,6 +14584,7 @@
       reader.readAsText(file);
     } else {
       if (isImage) {
+        if (iconSlotDialogState.appearance === "dark") { setStatus("icon-slot-status", "深色覆盖仅接受 SVG", "err"); return; }
         // PNG/JPEG/WebP → store as data URI
         const reader = new FileReader();
         reader.onload = () => applyIconSlotChange(reader.result);
@@ -14394,6 +15012,16 @@
 
   function initIconThemeTab() {
     bindIconThemeMetadataUi();
+    el("icon-theme-set-global")?.addEventListener("click", () => {
+      state.globalIconThemeId = currentIconThemeEntry()?.id || "builtin-default";
+      renderThemeResourceControls(currentThemeEntry()); syncIconThemeJsonFromState(); syncLayoutUiFromState();
+      setStatus("icon-theme-editor-status", "已设为网页全局图标；当前家族显式绑定保持不变", "ok");
+    });
+    el("icon-theme-bind-current")?.addEventListener("click", () => {
+      setThemeResourceBinding("icons", currentIconThemeEntry()?.id);
+      renderThemeResourceControls(currentThemeEntry()); syncIconThemeJsonFromState(); syncLayoutUiFromState();
+      setStatus("icon-theme-editor-status", "已绑定到网页当前外观家族；手机绑定请在手机资源页设置", "ok");
+    });
     el("icon-theme-create-new").addEventListener("click", () => {
       const id = `custom-${generateIconThemeUuid()}`;
       const name = nextIconThemeName("New Theme");
@@ -14424,6 +15052,7 @@
       if (!theme || theme.builtin) return;
       if (!confirm(`确认删除图标主题「${theme.name}」？`)) return;
       state.iconThemeCatalog = state.iconThemeCatalog.filter((item) => item.id !== theme.id);
+      if (state.globalIconThemeId === theme.id) state.globalIconThemeId = "builtin-default";
       state.selectedIconThemeId = state.iconThemeCatalog[0]?.id || "builtin-default";
       renderIconThemeEditor();
       syncIconThemeJsonFromState();
@@ -14508,11 +15137,18 @@
     });
 
     // Dialog buttons
+    el("icon-slot-appearance")?.addEventListener("change", (event) => {
+      const prior = iconSlotDialogState.appearance || "base";
+      const text = el("icon-slot-svg-textarea")?.value || "";
+      const emoji = el("icon-slot-emoji")?.value || "";
+      iconSlotDialogState.drafts[prior] = prior === "base" && iconThemeSlotSupportsText(iconSlotDialogState.slot) && emoji.trim() ? emoji : text;
+      showIconSlotDialog(iconSlotDialogState.slot, event.target.value, true);
+    });
     el("icon-slot-cancel").addEventListener("click", () => { el("icon-slot-dialog").close(); });
     el("icon-slot-save").addEventListener("click", () => {
       const slot = iconSlotDialogState.slot;
       if (!slot) return;
-      const supportsText = iconThemeSlotSupportsText(slot);
+      const supportsText = iconSlotDialogState.appearance !== "dark" && iconThemeSlotSupportsText(slot);
       const emojiInput = el("icon-slot-emoji");
       const svgTextarea = el("icon-slot-svg-textarea");
       if (supportsText && emojiInput && emojiInput.value.trim()) {
@@ -14595,6 +15231,9 @@
           thumbnailSvg: t.thumbnailSvg || null
         })),
         selectedIconThemeId: state.selectedIconThemeId,
+        globalIconThemeId: state.globalIconThemeId,
+        globalFontSetId: state.globalFontSetId,
+        fontSets: state.fontSetCatalog,
         selectedBase: state.selectedBase,
         selectedSubmode: state.selectedSubmode,
         editingSplit: !!state.editingSplit,
@@ -14627,6 +15266,25 @@
           ? title
           : (id.endsWith("undo") ? `没有可撤销的操作 (Ctrl+Z)` : `没有可重做的操作 (Ctrl+Y)`);
       });
+  }
+
+  function mergeBuiltinResources(saved, current) {
+    const result = [...saved];
+    current.forEach(fresh => {
+      const index = result.findIndex(item => item.id === fresh.id);
+      if (index < 0) { result.push(fresh); return; }
+      const prior = result[index];
+      if (!prior.builtin) return;
+      // Upgrade only a provably unmodified definition; unknown/user changes win.
+      const unchanged = prior.name === fresh.name && (fresh.colors
+        ? JSON.stringify(normalizeThemeColors(prior.colors || {})) === JSON.stringify(fresh.colors) &&
+          JSON.stringify(prior.themeFields || {}) === JSON.stringify(fresh.themeFields || {})
+        : JSON.stringify(prior.icons || {}) === JSON.stringify(fresh.icons || {}));
+      if (unchanged) result[index] = { ...fresh, ...prior,
+        themeArchive: prior.themeArchive || fresh.themeArchive,
+        previewResources: prior.previewResources || fresh.previewResources };
+    });
+    return result;
   }
 
   function restoreSnapshot(raw, fromHistory = false) {
@@ -14663,6 +15321,9 @@
           ? snap.selectedIconThemeId
           : state.iconThemeCatalog[0]?.id || state.selectedIconThemeId;
       }
+      if (Array.isArray(snap.fontSets)) state.fontSetCatalog = snap.fontSets;
+      state.globalIconThemeId = snap.globalIconThemeId || snap.selectedIconThemeId || "builtin-default";
+      state.globalFontSetId = snap.globalFontSetId || "font-default";
       if (snap.themeAppSync && typeof snap.themeAppSync === "object") {
         state.themeAppSync = { ...state.themeAppSync, ...snap.themeAppSync };
       }
@@ -14749,7 +15410,7 @@
     // 仅当草稿包含至少一份用户文档时才恢复，避免空草稿覆盖内置初始数据
     const hasContent = (snap.layout && Object.keys(snap.layout).length) || (Array.isArray(snap.themes) && snap.themes.some((t) => !t.builtin));
     if (!hasContent) return false;
-    const assetIds = [...new Set((Array.isArray(snap.themes) ? snap.themes : []).flatMap(themeDraftAssetIds))];
+    const assetIds = [...new Set([...(Array.isArray(snap.themes) ? snap.themes : []), ...(Array.isArray(snap.fontSets) ? snap.fontSets : [])].flatMap(themeDraftAssetIds))];
     try {
       const assets = await window.F5aDraftAssets.load(assetIds);
       assets.forEach((blob, id) => {
@@ -14761,6 +15422,8 @@
       assetIds.forEach((id) => state.draftAssetById.set(id, { url: "", pending: false, error: error.message }));
     }
     migrateLegacyPreviewKeyDefaults(snap);
+    if (Array.isArray(snap.themes)) snap.themes = mergeBuiltinResources(snap.themes, createBuiltinThemeCatalog());
+    if (Array.isArray(snap.iconThemes)) snap.iconThemes = mergeBuiltinResources(snap.iconThemes, createBuiltinIconThemeCatalog());
     raw = JSON.stringify(snap);
     const ok = restoreSnapshot(raw);
     if (ok) {
@@ -15560,7 +16223,7 @@
     initLayoutTab();
     if (window.createLayoutWorkspace) {
       layoutWorkspace = window.createLayoutWorkspace({
-        el, state, getRows, keyTypeCapabilities, keyTypeLabel, editorKeyLabel,
+        el, state, getRows, getWritableRows, keyTypeCapabilities, keyTypeLabel, editorKeyLabel,
         showSwipeMenu, equalLayoutValue,
         normalizeRowHeightKey, setSplitRowDisabled, resolveEditingGrid, populateKeyIconSlotOptions,
         macroEditActions, macroEditActionLabels, macroAppActions, macroAppActionLabels, macroFcitxKeys,

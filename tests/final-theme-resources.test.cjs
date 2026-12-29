@@ -10,21 +10,21 @@ function setup() {
   const skin = { id: 'skin', name: 'Skin', isDark: false, previewResources: { iconTheme: { icons: { 'keys.letter.a': svg('red') }, dark_icons: { 'keys.letter.a': svg('blue'), 'keys.space': svg('black') }, key_icon_scale: 1.5 } } };
   const chosen = { id: 'chosen', name: 'Chosen', icons: { 'keys.space': svg('green'), 'keys.letter.b': svg('orange') }, keyIconScale: 0.8 };
   api.state.themeCatalog = [skin]; api.state.selectedThemeId = skin.id;
-  api.state.iconThemeCatalog = [chosen]; api.state.selectedIconThemeId = chosen.id;
+  api.state.iconThemeCatalog = [chosen]; api.state.selectedIconThemeId = chosen.id; api.state.globalIconThemeId = chosen.id;
   return { api, skin, chosen };
 }
-test('final theme icons fall back per slot rather than hiding unrelated selected icons', () => {
+test('final theme uses one whole icon resource, never fills missing slots from global', () => {
   const { api } = setup();
   assert.equal(api.iconThemeValueForSlot('keys.letter.a'), svg('red'));
-  assert.equal(api.iconThemeValueForSlot('keys.space'), svg('green'));
+  assert.equal(api.iconThemeValueForSlot('keys.space'), null);
   assert.equal(api.iconThemeValueForSlot('keys.backspace'), null);
   assert.equal(api.iconThemeScaleForSlot('keys.letter.a'), 1.5);
-  assert.equal(api.iconThemeScaleForSlot('keys.space'), 0.8);
+  assert.equal(api.iconThemeScaleForSlot('keys.space'), 1.5);
 });
 test('dark SVG override requires its base slot and follows actual theme appearance', () => {
   const { api, skin } = setup(); skin.isDark = true;
   assert.equal(api.iconThemeValueForSlot('keys.letter.a'), svg('blue'));
-  assert.equal(api.iconThemeValueForSlot('keys.space'), svg('green'));
+  assert.equal(api.iconThemeValueForSlot('keys.space'), null);
   skin.isDark = false;
   assert.equal(api.iconThemeValueForSlot('keys.letter.a'), svg('red'));
 });
@@ -34,11 +34,11 @@ test('lowercase resolves own art before legacy uppercase slot including dark mod
   skin.previewResources.iconTheme.icons['keys.letter.lowercase.a'] = svg('pink');
   assert.equal(api.iconThemeValueForSlot('keys.letter.lowercase.a'), svg('pink'));
 });
-test('disabled bundled category falls through to independent selected theme', () => {
+test('disabled bundled category uses control default and never global art', () => {
   const { api, skin, chosen } = setup();
   chosen.icons['keys.letter.a'] = svg('green');
   skin.previewResources.iconTheme.disabled_categories = ['letters'];
-  assert.equal(api.iconThemeValueForSlot('keys.letter.a'), svg('green'));
+  assert.equal(api.iconThemeValueForSlot('keys.letter.a'), null);
   chosen.disabledCategories = ['letters'];
   assert.equal(api.iconThemeValueForSlot('keys.letter.a'), null);
 });
@@ -58,6 +58,7 @@ test('font roles support native nested and flat maps and bounded sizes', () => {
 });
 test('font assets resolve persistent archive paths after draft URL replacement', () => {
   const { api, skin } = setup();
+  skin.previewResources.fontSet = {};
   skin.previewResources.fontFiles = { 'one.otf': 'fonts/files/one.otf', 'two.otf': './data/fonts/two.otf' };
   skin.themeArchive = { assets: { 'fonts/files/one.otf': 'asset1' } };
   api.state.draftAssetById.set('asset1', { url: 'blob:restored' });

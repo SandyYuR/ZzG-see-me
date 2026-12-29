@@ -1,0 +1,15 @@
+{
+  "type": "tigcitr_theme_bundle",
+  "version": 1,
+  "name": "水彩",
+  "themeEntry": "theme/theme.json",
+  "iconTheme": {
+    "name": "水彩",
+    "entry": "icons/icon_theme.json"
+  },
+  "fontSet": {
+    "name": "水彩",
+    "entry": "fonts/fontset.json",
+    "filesDir": "fonts/files/"
+  }
+}
