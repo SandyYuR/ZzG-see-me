@@ -26,11 +26,14 @@ const path = require("path");
 const REPO = path.resolve(__dirname, "..");
 const { appAssets: ASSETS } = require("./app-source.cjs");
 
+const { collectFinalResources } = require("./final-resources.cjs");
+const FINAL = collectFinalResources(ASSETS);
+
 const VERIFY = process.argv.includes("--verify");
 
 const THEME_META_KEYS = ["name", "isDark", "backgroundImage", "version"];
 const SYMBOL_FILES = ["symbols", "emoji", "kaomoji"];
-const ICON_META_KEYS = ["toolbar_icon_scale", "key_icon_scale", "space_icon_scale", "disabled_categories"];
+const ICON_META_KEYS = ["dark_icons", "toolbar_icon_scale", "key_icon_scale", "space_icon_scale", "disabled_categories"];
 const SEARCH_NOTICES = ["emoji-search-LICENSE.txt", "emoji-search-SOURCE.txt"];
 
 function iconMetadata(raw) {
@@ -49,11 +52,11 @@ function listJson(dir) {
 /** 收集主题预置,保持 app 的文件名字典序 */
 function collectThemePresets() {
   const dir = path.join(ASSETS, "themes");
-  return listJson(dir).map((file) => {
-    const raw = readJson(path.join(dir, file));
+  return listJson(dir).map(file => ({...readJson(path.join(dir,file)), file})).concat(FINAL.themes).map((raw) => {
+    const file = raw.file;
     const colors = {};
     Object.keys(raw)
-      .filter((k) => !THEME_META_KEYS.includes(k))
+      .filter((k) => !THEME_META_KEYS.includes(k) && !["file", "previewResources"].includes(k) && /Color$/.test(k))
       .sort()
       .forEach((k) => { colors[k] = raw[k]; });
     return {
@@ -63,6 +66,8 @@ function collectThemePresets() {
       backgroundImage: raw.backgroundImage || "",
       version: raw.version,
       colors,
+      themeFields: Object.fromEntries(Object.entries(raw).filter(([k]) => !THEME_META_KEYS.includes(k) && !["file", "previewResources"].includes(k) && !/Color$/.test(k))),
+      ...(raw.previewResources ? { previewResources: raw.previewResources } : {}),
     };
   });
 }
@@ -129,6 +134,7 @@ function banner(src, extra) {
 
 function buildBuiltinPresetsJs(themes, iconThemes) {
   const themesJson = JSON.stringify(themes.map((t) => ({
+    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}),
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   })), null, 2);
   const iconsJson = JSON.stringify(iconThemes.map((t) => ({
@@ -186,6 +192,7 @@ function diffThemePresets(source, produced) {
     ["name", "isDark", "backgroundImage", "version"].forEach((k) => {
       if (!Object.is(src[k], got[k])) diffs.push(`主题 ${src.name}.${k} 源=${JSON.stringify(src[k])} 产物=${JSON.stringify(got[k])}`);
     });
+    for (const key of ["themeFields", "previewResources"]) if (stableStringify(src[key]) !== stableStringify(got[key])) diffs.push(`主题 ${src.name}.${key} 不一致`);
     const srcKeys = Object.keys(src.colors).sort();
     const gotKeys = Object.keys(got.colors || {}).sort();
     if (stableStringify(srcKeys) !== stableStringify(gotKeys)) {
@@ -281,6 +288,7 @@ function main() {
   SYMBOL_FILES.forEach((k) => { catalogs[k] = collectSymbolCatalog(k); });
 
   const themePresets = themes.map((t) => ({
+    themeFields: t.themeFields, ...(t.previewResources ? {previewResources:t.previewResources}:{}),
     name: t.name, isDark: t.isDark, backgroundImage: t.backgroundImage, version: t.version, colors: t.colors,
   }));
   const iconThemePresets = iconThemes.map((t) => ({
@@ -302,6 +310,11 @@ function main() {
 
   // 校验:JSON 产物 vs 源
   const diffs = [];
+  for (const [rel,bytes] of FINAL.files) {
+    const target=path.join(REPO,rel);
+    if (!VERIFY) { fs.mkdirSync(path.dirname(target),{recursive:true}); fs.writeFileSync(target,bytes); }
+    else if (!fs.existsSync(target)||!fs.readFileSync(target).equals(bytes)) diffs.push("最终资源不一致："+rel);
+  }
   const jt = readProducedJson("data/theme-presets.json");
   const ji = readProducedJson("data/icon-theme-presets.json");
   if (!jt) diffs.push("缺少 data/theme-presets.json");

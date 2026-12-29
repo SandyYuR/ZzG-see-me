@@ -659,7 +659,10 @@
       <div class="form-row">
         <label>类型</label>
         <select id="layout-add-kind">
-          <option value="layout">布局</option>
+          <option value="layout">复制完整布局（含子布局及元数据）</option>
+          <option value="template:数字">原生模板：数字</option>
+          <option value="template:editor">原生模板：editor 编辑键盘</option>
+          <option value="template:text_editor">原生模板：text_editor 编辑底栏</option>
           <option value="submode">方案子布局</option>
           <option value="layer">层子布局（数字、符号等）</option>
         </select>
@@ -1160,7 +1163,7 @@
   <script src="./js/jscolor/jscolor.js?v=20260520113600"></script>
   <script src="./js/key-editor-bindings.js?v=2026112902"></script>
   <script src="./js/draft-assets.js?v=2026120801"></script>
-  <script src="./js/builtin-presets.js?v=2026122401"></script>
+  <script src="./js/builtin-presets.js?v=2026122901"></script>
   <script src="./js/symbol-data.js?v=2026121601"></script>
   <script src="./js/symbol-panel.js?v=2026120801"></script>
   <script src="./js/symbol-preview.js?v=2026120801"></script>
@@ -1168,10 +1171,10 @@
   <script src="./js/toolbar-preview.js?v=2026121602"></script>
   <script src="./js/popup-profiles.js?v=2026121601"></script>
   <script src="./js/preview-ripple.js?v=2026112902"></script>
-  <script src="./js/layout-workspace.js?v=2026122401"></script>
-  <script src="./js/theme-surface-preview.js?v=2026120801"></script>
-  <script src="./js/theme-preview-bindings.js?v=2026120801"></script>
-  <script src="./js/app.js?v=2026122401"></script>
+  <script src="./js/layout-workspace.js?v=2026122901"></script>
+  <script src="./js/theme-surface-preview.js?v=2026122901"></script>
+  <script src="./js/theme-preview-bindings.js?v=2026122901"></script>
+  <script src="./js/app.js?v=2026122901"></script>
   <dialog id="preview-toolbar-folder-dialog" class="editor-dialog">
     <h3 id="preview-toolbar-folder-title">工具栏文件夹</h3>
     <p id="preview-toolbar-folder-note" class="status"></p>

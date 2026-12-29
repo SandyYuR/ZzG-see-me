@@ -33,18 +33,24 @@
     const alternativeDefaults = ["CapsKey", "BackspaceKey", "LayoutSwitchKey", "MiniSpaceKey", "StickyModifierKey"];
     const variant = String(key.variant || (alternativeDefaults.includes(type) ? "alternative" : "normal")).toLowerCase();
     const slot = isReturn || variant === "accent" ? "ACTION" : isSpace || isLayout || variant === "alternative" ? "FUNCTION" : "LETTER";
-    const images = own(fields.keySurfaceImages, key.keyAddress) || {};
+    const face = String(key.visibleLetter || "");
+    const lower = /^[a-z]$/.test(face);
+    const letter = lower ? `keys.letter.lowercase.${face}` : /^[A-Z]$/.test(face) ? `keys.letter.${face.toLowerCase()}` : null;
+    const images = (letter && own(fields.keySurfaceImages, letter)) || own(fields.keySurfaceImages, key.keyAddress) || {};
+    const lowercaseSlot = slot === "LETTER" && lower;
     const disabled = !!(key.transparentBackground || key.stickyActive || key.isStickyActiveAppearance);
     const special = isSpace ? "SPACE" : isBackspace ? "BACKSPACE" : null;
     return {
       kind: "key", baseSlot: slot, isSpace, disabled, joinLeft: images.joinLeft === true, joinRight: images.joinRight === true,
       normal: disabled ? [] : compact([
         descriptor(images.normal, null, "key", images.preserveArt),
-        special && surface(fields, special, "special"), surface(fields, slot), surface(fields, "KEY", "generic")
+        special && surface(fields, special, "special"),
+        lowercaseSlot && surface(fields, "LETTER_LOWERCASE"), surface(fields, slot), surface(fields, "KEY", "generic")
       ]),
       pressed: disabled ? [] : compact([
         descriptor(images.pressed, null, "key", images.preserveArt),
         special && surface(fields, special + "_PRESSED", "special"),
+        lowercaseSlot && surface(fields, "LETTER_LOWERCASE_PRESSED"),
         surface(fields, slot + "_PRESSED"), surface(fields, "KEY_PRESSED", "generic")
       ]),
       selected: [],

@@ -48,7 +48,8 @@
       const active = options.resolveKey ? options.resolveKey(source) : { key: source, appearanceKey: source };
       const appearance = active.appearanceKey || source;
       const address = auxiliary ? group + '/aux/' + (index + 1) : group + '/' + (row + 1) + '/' + (index + 1);
-      const spec = api.resolveKeySpec(fields, { ...appearance, keyAddress: address });
+      const visibleLetter = options.keyTitle?.(active.key || source);
+      const spec = api.resolveKeySpec(fields, { ...appearance, visibleLetter, keyAddress: address });
       if (!hasImages(spec)) return;
       const layer = keyNode.ownerDocument.createElement('span');
       layer.className = 'theme-key-surface-layer';

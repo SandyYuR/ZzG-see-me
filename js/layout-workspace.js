@@ -607,7 +607,7 @@
     el("layout-key-dialog").addEventListener("close", refresh);
     // Structural changes and file replacements must resolve a key draft first.
     ["layout-download-json", "layout-share-current", "layout-ime-save", "layout-import-file", "layout-import-qr-image",
-      "layout-ime-load", "layout-reset", "layout-delete-layout", "layout-add-layout", "layout-rename-layout",
+      "layout-ime-load", "layout-reset", "layout-delete-layout", "layout-add-layout", "layout-add-dialog-save", "layout-rename-layout",
       "layout-clear-colors", "layout-open-gradient", "layout-open-aux-bar", "layout-json-apply", "top-undo", "top-redo", "float-undo", "float-redo"].forEach(id => {
       el(id)?.addEventListener("click", event => {
         if (guard(() => el(id).click())) return;

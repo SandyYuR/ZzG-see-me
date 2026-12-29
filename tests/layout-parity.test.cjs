@@ -25,7 +25,9 @@ test('创建数字层复制选定来源，并建立普通排列而非遗留分�
   assert.equal(api.addSubmodeWithName('__layer__:数字', 'number'), true);
   assert.equal(api.state.selectedSubmode, '__layer__:数字');
   assert.equal(api.state.editingSplit, false);
-  assert.deepEqual(plain(api.state.layout.rime['__layer__:数字']), row('1'));
+  assert.deepEqual(plain(api.state.layout.rime['__layer__:数字']), {
+    default: row('1'), __meta__: { candidate_filter_mode: 'pinyin', aux_bar: null }
+  }, '复制为子布局需冻结默认候选模式与禁用辅助栏，避免继承目标父级');
   api.getRows()[0][0].main = '2';
   assert.equal(api.state.layout.number[0][0].main, '1', '复制必须独立于来源');
   const before = plain(api.state.layout);
