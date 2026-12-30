@@ -71,7 +71,7 @@
     await input('layout-add-name', '数字');
     await input('layout-add-source', 'number');
     await click('#layout-add-dialog-save');
-    assert(layout().default['__layer__:数字'][0][0].sym === 65513, 'layer copy');
+    assert(layout().default['__layer__:数字'].default[0][0].sym === 65513, 'layer copy');
     await input('layout-height-override', '40');
     await input('layout-height-override-landscape', '48');
     await click('#layout-split-mode');
@@ -152,18 +152,32 @@
     const ctx = canvas.getContext('2d'); ctx.drawImage(bitmap, 0, 0); bitmap.close();
     return { width: canvas.width, height: canvas.height, at: (x,y) => [...ctx.getImageData(x,y,1,1).data] };
   }
+  async function selectTheme(name) {
+    const card = () => Array.from(document.querySelectorAll('#theme-list .theme-card-title'))
+      .find(title => title.textContent === name);
+    await until(card, 'missing theme: ' + name);
+    card().closest('.theme-card').click();
+    await until(() => JSON.parse(byId('theme-json').value).name === name, 'theme not selected: ' + name);
+  }
+
   async function verifyWatercolorKeyFacePixels() {
-    const watercolor = window.F5A_BUILTIN_PRESETS.iconThemes.find(theme => theme.name === '水彩');
-    assert(watercolor?.icons['keys.letter.w'] && watercolor?.icons['keys.letter.e'], 'missing bundled watercolor letters');
-    await upload('icon-theme-import-json-file', file({ name:'水彩键面像素验收', icons:{
-      'keys.letter.w':watercolor.icons['keys.letter.w'], 'keys.letter.e':watercolor.icons['keys.letter.e']
-    } }));
+    await click('#tabbtn-theme');
+    await selectTheme('水彩');
+    await click('#tabbtn-layout');
     const letter = (main, displayText, weight) => ({type:'AlphabetKey', main, displayText, alt:'1', weight,
       textColor:0xffe8e2d6 | 0, backgroundColor:0xff17181c | 0});
     await upload('layout-import-file', file({default:[[letter('W','W E',0.5), letter('W','W',0.25), letter('E','E',0.25)]]}));
     await input('layout-base-select','default');
     if (byId('pt-split').checked) { byId('pt-split').click(); await pause(); }
     const face = index => $(`#layout-preview [data-preview-row="0"][data-preview-key="${index}"] .layout-key-face`);
+    // Current Watercolor uses its main font. Older custom letter SVGs must still render in pairs.
+    const label = () => $('#layout-preview [data-preview-key="1"] .layout-key-main');
+    await until(() => label()?.style.fontFamily.includes('zz-preview-font-'), 'watercolor font was not loaded');
+    assert(!face(1) && label().textContent.toLowerCase() === 'w', 'watercolor letter should use text');
+    const legacy = await fetch('tests/fixtures/watercolor-letters-45e790be.json');
+    assert(legacy.ok, 'missing legacy watercolor letters');
+    await upload('icon-theme-import-json-file', file(await legacy.json()));
+    await click('#icon-theme-bind-current');
     await until(() => [0,1,2].every(index => face(index)?.dataset.faceState === 'icon') && face(0).dataset.faceKind === 'group', 'real watercolor W E did not render');
     const [pair, left, right] = [0,1,2].map(index => face(index).querySelector('canvas'));
     assert(pair.width === left.width + right.width && pair.height === left.height && pair.height === right.height, 'watercolor native letter cell dimensions');
@@ -207,6 +221,7 @@
       'keys.custom.compact':svg(87,66.4,'<rect width="87" height="66.4"/>'),
       'keys.custom.too-wide':svg(4096,32,'<rect width="4096" height="32"/>')
     }}));
+    await click('#icon-theme-bind-current');
     const directional = label => ({type:'MacroKey',label,tap:text(label),swipeUp:text(`up-${label[0]}`),swipeDown:text(`down-${label[0]}`),swipeUpLabel:`上${label}`,swipeDownLabel:`下${label}`});
     await upload('layout-import-file',file({default:[[
       {type:'AlphabetKey',main:'W',alt:'!',displayText:'W E'}, {type:'MacroKey',label:'X',displayText:'X C',tap:macro('X')},
@@ -411,6 +426,7 @@
     await click('#tabbtn-theme');
     const palette={name:'Title palette fixture',isDark:false,version:'2.1',colors:{backgroundColor:'#FFF0D0C0',barColor:'#FFC0D0F0',keyboardColor:'#FFD0F0C0',altKeyTextColor:'#FF123456',keyTextColor:'#FF654321'}};
     await upload('theme-import-file',file(palette));
+    await selectTheme(palette.name);
     await click('#tabbtn-layout'); await input('layout-base-select','text_editor');
     const setBorder = async value=>{byId('pt-border').checked=value;byId('pt-border').dispatchEvent(new Event('change',{bubbles:true}));await pause();};
     for (const mode of ['light','dark','auto']) {

@@ -3304,7 +3304,7 @@
     syncThemeJsonHeight();
   }
 
-  function renderThemeResourceControls(theme) {
+  function renderThemeResourceSelectors(theme) {
     const root = el("theme-resource-controls");
     if (!root || !theme) return;
     const controls = [["icons", "图标主题", state.iconThemeCatalog, state.globalIconThemeId],
@@ -3341,6 +3341,11 @@
     root.querySelectorAll("[data-resource-unlink]").forEach(button => button.addEventListener("click", () => {
       setThemeResourceBinding(button.dataset.resourceUnlink, null, theme); refresh();
     }));
+  }
+
+  function renderThemeResourceControls(theme) {
+    renderThemeResourceSelectors(theme);
+    if (!theme) return;
     const font = effectiveThemeResource("fonts", theme);
     const fontEditor = el("theme-fontset-json");
     if (fontEditor) { fontEditor.value = prettyJson(font?.profile || {}); fontEditor.readOnly = !!font?.builtin || !font?.id; }
@@ -5774,7 +5779,7 @@
     const value = iconThemeValueForSlot(slot);
     if (!value) return "";
     const scaled = html => `<span style="display:inline-flex;align-items:center;justify-content:center;transform:scale(${iconThemeScaleForSlot(slot)})">${html}</span>`;
-    const themeName = (currentIconThemeEntry() || {}).name || "";
+    const themeName = previewIconThemeForSlot(slot)?.name || "";
     if (isLocalIconRef(value)) {
       return scaled(`<img class="layout-key-icon" src="${escapeAttr(value)}" alt="">`);
     }
@@ -11886,7 +11891,7 @@
       const scale = iconThemeScaleForSlot(slot);
       if (isLocalIconRef(raw)) return { kind: "url", value: raw, scale };
       if (isFileIconRef(raw)) {
-        const themeName = currentIconThemeEntry()?.name || "";
+        const themeName = previewIconThemeForSlot(slot)?.name || "";
         const cached = iconThemePreviewCache.get(iconPreviewCacheKey(themeName, slot, raw));
         return cached ? { kind: "url", value: cached, scale } : null;
       }
@@ -13965,6 +13970,8 @@
         // A late response for an old theme/slot must not overwrite the current preview.
         if (current?.name === themeName && current.icons?.[slot]?.trim() === value.trim()) {
           refreshSlotPreviewInDom(slot, url);
+        }
+        if (previewIconThemeForSlot(slot)?.name === themeName && iconThemeValueForSlot(slot) === value.trim()) {
           scheduleIconPreviewRefresh();
         }
         return url;
@@ -14369,6 +14376,7 @@
   }
 
   function renderIconThemeEditor() {
+    renderThemeResourceSelectors(currentThemeEntry());
     syncIconThemeMetadataUi();
     scheduleIconPreviewRefresh();
     const editable = isCurrentIconThemeEditable();
@@ -15606,7 +15614,7 @@
     if (button.id === "language_switch" && preview.ascii) slots.push("toolbar.language_switch_ascii");
     slots.push(slot);
     if (button.id === "voice_input") slots.push("system.voice_input");
-    const entry = currentIconThemeEntry();
+    const entry = effectiveThemeResource("icons");
     const fromValue = (raw, selectedSlot, scale) => {
       if (typeof raw !== "string" || !raw.trim()) return null;
       const value = raw.trim();
