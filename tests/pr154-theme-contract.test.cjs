@@ -1,8 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const cp = require('node:child_process');
-const vm = require('node:vm');
-const { loadApp, ROOT } = require('./dom-app-harness.cjs');
+const { loadApp } = require('./dom-app-harness.cjs');
 const plain = x => JSON.parse(JSON.stringify(x));
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${color}" d="M1 1h20v20H1z"/></svg>`;
 const expose = ['effectiveThemeResource', 'globalThemeResource', 'setThemeResourceBinding', 'renderThemeResourceControls', 'validateFontSetProfile', 'showIconSlotDialog', 'applyIconSlotChange', 'bindPreviewFonts', 'setToolbarSurfaceImage', 'themeHasChanges'];
@@ -87,9 +85,9 @@ test('PR154 组件三选仅进对应目录不自动切换，导入资源可编�
 });
 
 test('PR154 真实45e六主题旧草稿保留custom和已修改builtin，补新builtin', async () => {
-  const host = {}; host.globalThis = host;
-  vm.runInNewContext(cp.execFileSync('git', ['-C', ROOT, 'show', '45e790be:js/builtin-presets.js'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }), host);
-  const old = host.F5A_BUILTIN_PRESETS.themes; assert.equal(old.length, 6);
+  // 来自 45e790be 的 data/theme-presets.json，浅检出也能验证原版草稿。
+  const old = structuredClone(require('./fixtures/theme-presets-45e790be.json'));
+  assert.equal(old.length, 6);
   const { api, storage } = app({ DraftAssets: { load: async () => new Map() } });
   const snap = plain(JSON.parse(api.currentHistorySnapshot()));
   snap.themes = old.map(t => ({ id: 'app-' + t.name, name: t.name, builtin: true, colors: t.colors, isDark: !!t.isDark, themeFields: {} }));

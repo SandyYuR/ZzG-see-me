@@ -1,0 +1,2 @@
+# Theme attachment names are derived from their original bytes, including JSON line endings.
+/data/theme-assets/* -text
