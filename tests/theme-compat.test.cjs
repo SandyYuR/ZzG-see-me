@@ -95,7 +95,7 @@ test('扩展颜色、显式null/false和未知字段穿过JSON、历史、复制
   assert.throws(() => api.normalizeImportedThemePayload(base({ barUsesSurfaceImage: 'false' })), /必须是布尔/);
 });
 
-test('扩展控件支持继承切换、透明颜色、false开关和清除绑定', () => {
+test('扩展控件支持继承、透明颜色、false且旧绑定入口退役但JSON保留', () => {
   const { api, doc } = harness();
   const theme = api.addImportedThemeEntry(api.normalizeImportedThemePayload(extended()));
   const root = doc.getElementById('theme-extended-colors');
@@ -111,9 +111,8 @@ test('扩展控件支持继承切换、透明颜色、false开关和清除绑定
   const flag = fields.querySelectorAll('[data-theme-flag]').find((node) => node.dataset.themeFlag === 'standaloneBarBackground');
   flag.checked = false; flag.dispatch('change');
   assert.equal(theme.themeFields.standaloneBarBackground, false);
-  const binding = fields.querySelectorAll('[data-theme-binding]').find((node) => node.dataset.themeBinding === 'boundKeyboardLayout');
-  binding.value = ''; binding.dispatch('change');
-  assert.equal(theme.themeFields.boundKeyboardLayout, null);
+  assert.equal(fields.querySelectorAll('[data-theme-binding]').length, 0);
+  assert.equal(theme.themeFields.boundKeyboardLayout, extended().boundKeyboardLayout);
 });
 
 test('仅贴图主题ZIP保留点九原始字节、逐键状态和未知附件', async () => {
@@ -240,19 +239,31 @@ test('双模集合包两种配色分别编辑后保留manifest、字体、图标
   const decoded = await h.load();
   assert.equal(decoded.bundleThemes.length, 2);
   h.api.addImportedThemeEntry(decoded);
-  const themes = h.api.state.themeCatalog.filter((item) => item.themeArchive?.manifest);
-  assert.equal(themes.length, 2);
+  const familyId = decoded.bundleThemes[0].themeArchive.id;
+  const themes = h.api.state.themeCatalog.filter((item) => item.themeArchive?.id === familyId);
+  assert.equal(themes.length, 2, '只计算此次导入的家族；新内置包也合法携带manifest');
   themes.find((item) => !item.isDark).colors.keyIconColor = -200;
   themes.find((item) => item.isDark).colors.keyIconColor = -300;
   const files = await h.api.buildThemeZipBlob(themes[1]);
   assert.equal(JSON.parse(files.get('theme/theme.json')).keyIconColor, -200);
   assert.equal(JSON.parse(files.get('theme_dark/theme.json')).keyIconColor, -300);
-  for (const path of ['manifest.json', 'icons/theme.json', 'fonts/config.json', 'fonts/files/font.ttf', 'extras/license.txt']) {
-    assert.equal(await files.get(path).text(), new Map(entries).get(path));
+  const manifest = JSON.parse(files.get('manifest.json'));
+  const originalManifest = JSON.parse(new Map(entries).get('manifest.json'));
+  assert.deepEqual(manifest.futureManifest, originalManifest.futureManifest);
+  assert.equal(manifest.themeEntry, originalManifest.themeEntry);
+  assert.equal(manifest.darkThemeEntry, originalManifest.darkThemeEntry);
+  assert.equal(manifest.iconTheme.entry, 'web_resources/icons/theme.json');
+  assert.equal(manifest.fontSet.entry, 'web_resources/fonts/fontset.json');
+  assert.deepEqual(JSON.parse(files.get(manifest.iconTheme.entry)).icons, { space: 'ic_space_bar' });
+  assert.deepEqual(JSON.parse(files.get(manifest.fontSet.entry)), { fonts: { key: ['font.ttf'] }, sizes: { key: 18 } });
+  assert.equal(await files.get(manifest.fontSet.filesDir + '/font.ttf').text(), 'original-font-bytes');
+  for (const path of ['icons/theme.json', 'fonts/config.json', 'fonts/files/font.ttf', 'extras/license.txt', 'theme/key.9.png', 'theme_dark/key.9.png']) {
+    assert.equal(await files.get(path).text(), new Map(entries).get(path), '原组件及未知附件字节不得被有效组件覆盖：' + path);
   }
+  const beforeCopy = new Set(h.api.state.themeCatalog.map(item => item.id));
   h.api.initThemeTab();
   h.doc.getElementById('theme-create-from-current').click();
-  const copies = h.api.state.themeCatalog.filter((item) => item.themeArchive?.manifest && item.themeArchive.id !== themes[0].themeArchive.id);
+  const copies = h.api.state.themeCatalog.filter((item) => !beforeCopy.has(item.id));
   assert.equal(copies.length, 2, '复制集合包必须复制两种当前配色');
   assert.equal(copies.find((item) => item.isDark).colors.keyIconColor, -300);
 });

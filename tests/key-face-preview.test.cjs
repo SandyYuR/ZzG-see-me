@@ -9,8 +9,37 @@ const readLayout = name => JSON.parse(fs.readFileSync(path.join(appAssets, 'keyb
 const plain = value => JSON.parse(JSON.stringify(value));
 const tap = code => ({macro:[{type:'tap',keys:[{fcitx:code}]}]});
 const watercolor = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/icon-theme-presets.json'), 'utf8')).find(theme => theme.name === '水彩');
+const watercolorTheme = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/theme-presets.json'), 'utf8')).find(theme => theme.name === '水彩');
+// 字母 SVG 不再属于最终水彩资源；独立夹具继续覆盖自定义字母图标功能。
+const letterSvg = '<svg viewBox="0 0 24 24"><path fill="#282627" d="M4 2h4v20H4z"/><path fill="#cecece" d="M12 2h4v20h-4z"/><path fill="#f5dfe4" fill-opacity=".25" d="M18 2h4v20h-4z"/></svg>';
 
-test('真实大同八个共键使用两枚已有图标，保留标签、输入与划动定义', () => {
+test('最终水彩为103槽且字母由主副字体提供，不伪造已移除的字母SVG', () => {
+  const { api } = loadApp();
+  assert.equal(Object.keys(watercolor.icons).length, 103);
+  assert.ok(Object.keys(watercolor.icons).every(slot => !slot.startsWith('keys.letter.')));
+  api.state.themeCatalog = [watercolorTheme];
+  api.state.selectedThemeId = watercolorTheme.id;
+  api.state.iconThemeCatalog = [{ id:'watercolor', ...watercolor }];
+  api.state.selectedIconThemeId = 'watercolor';
+  assert.deepEqual(plain(api.previewFontNames('key_main_font')), ['水彩专用字体.otf']);
+  assert.deepEqual(plain(api.previewFontNames('key_alt_font')), ['字体图标.otf']);
+  for (const role of ['key_main_font', 'key_alt_font']) {
+    const name = api.previewFontNames(role)[0];
+    const ref = api.previewFontUrl(watercolorTheme, name);
+    assert.match(ref, /^\.\/data\/theme-assets\/[a-f0-9]+\.otf$/);
+    const bytes = fs.readFileSync(path.resolve(__dirname, '..', ref));
+    // .otf 扩展名的 sfnt 既可含 TrueType 轮廓，也可含 CFF/OpenType 轮廓。
+    assert.ok(['00010000', '4f54544f'].includes(bytes.subarray(0, 4).toString('hex')));
+    const tables = bytes.readUInt16BE(4);
+    assert.ok(tables > 0 && 12 + tables * 16 <= bytes.length, '字体具有完整 sfnt 表目录');
+  }
+  for (const role of ['cand_font','comment_font','preedit_font']) assert.deepEqual(plain(api.previewFontNames(role)), []);
+  const key = {type:'AlphabetKey',main:'q'};
+  assert.equal(api.keyFaceSpec(key), null);
+  assert.equal(api.previewKeyFaceHtml(key), 'q');
+});
+
+test('真实大同八个共键支持自定义两枚字母图标与水彩缺字回退，保留标签、输入与划动定义', () => {
   const { api } = loadApp();
   api.currentIconThemeEntry().icons = watercolor.icons;
   const keys = readLayout('大同-9+18+26keys').rime.wanxiang_zrm_18keys.default.flat();
@@ -20,8 +49,17 @@ test('真实大同八个共键使用两枚已有图标，保留标签、输入�
   for (const key of pairs) {
     const slots = key.displayText.toLowerCase().split(' ').map(letter => 'keys.letter.' + letter);
     assert.deepEqual(plain(api.keyFaceSpec(key)), { kind:'group', slots });
-    assert.ok(slots.every(slot => api.faceSvgSource(watercolor.icons[slot])));
-    assert.ok(api.previewKeyFaceHtml(key).includes(`class="layout-key-face-fallback">${key.displayText}<`));
+    assert.ok(slots.every(slot => !Object.hasOwn(watercolor.icons, slot)));
+    assert.ok(slots.every(slot => api.iconThemeValueForSlot(slot) === null));
+    const fallback = api.previewKeyFaceHtml(key);
+    assert.ok(fallback.includes(`class="layout-key-face-fallback">${key.displayText}<`));
+    assert.match(fallback, /data-face-state="text"/);
+    // 保留有字母 SVG 时的分组路径覆盖，而不是删除旧功能测试。
+    api.currentIconThemeEntry().icons = Object.fromEntries(slots.map(slot => [slot, letterSvg]));
+    assert.ok(slots.every(slot => api.faceSvgSource(api.iconThemeValueForSlot(slot))));
+    assert.deepEqual(plain(api.keyFaceSpec(key)), { kind:'group', slots });
+    assert.ok(api.previewKeyFaceHtml(key).includes(`data-face-slots="[&quot;${slots.join('&quot;,&quot;')}&quot;]"`));
+    api.currentIconThemeEntry().icons = watercolor.icons;
     assert.equal(api.automaticIconSlotOf(key), null);
   }
   assert.equal(JSON.stringify(keys), before);
@@ -99,17 +137,22 @@ test('窄共键仅压缩透明列，字宽总和超出或缺任一字形则整�
   assert.equal(place(32,null),null);
 });
 
-test('真实水彩深色模式仅替换近黑笔画，保留灰阶、装饰和透明度', () => {
+test('真实水彩数字SVG与自定义字母深色仅替换近黑，保留灰阶、装饰和透明度', () => {
   const { api } = loadApp();
-  for (const letter of ['w','e']) {
-    const source = api.faceSvgSource(watercolor.icons[`keys.letter.${letter}`]);
-    assert.equal(source.monochrome,false);
-    const recolored = api.keyFaceSvgAtSize(source,64,64,'rgb(232, 226, 214)');
-    assert.match(recolored, /fill="#e8e2d6"/);
-    assert.doesNotMatch(recolored, /fill="#282627"/);
-    assert.match(recolored, /fill="#cecece"/);
-    if (letter === 'w') assert.match(recolored, /fill="#f5dfe4"/);
-  }
+  const actual = api.faceSvgSource(watercolor.icons['keys.numpad.5']);
+  assert.equal(actual.monochrome, false);
+  const actualOutput = api.keyFaceSvgAtSize(actual,64,64,'rgb(232, 226, 214)');
+  assert.match(actualOutput, /fill="#e8e2d6"/);
+  assert.doesNotMatch(actualOutput, /fill="#26282a"/);
+  assert.match(actualOutput, /fill="#b7b7b8"/);
+  assert.match(actualOutput, /fill="#f2f5fb"/);
+  const source = api.faceSvgSource(letterSvg);
+  assert.equal(source.monochrome,false);
+  const recolored = api.keyFaceSvgAtSize(source,64,64,'rgb(232, 226, 214)');
+  assert.match(recolored, /fill="#e8e2d6"/);
+  assert.doesNotMatch(recolored, /fill="#282627"/);
+  assert.match(recolored, /fill="#cecece"/);
+  assert.match(recolored, /fill="#f5dfe4" fill-opacity=".25"/);
   const mono = api.faceSvgSource('<svg><path fill="#555555"/><path stroke="#555555"/></svg>');
   assert.equal(mono.monochrome,true);
   const multiple = api.faceSvgSource('<svg><path fill="#303030" fill-opacity=".25"/><path stroke="#313131" data-fill="#303030"/></svg>');

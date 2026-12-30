@@ -79,6 +79,11 @@ html .preview-layout-tabs button[aria-pressed="true"] { background: var(--accent
 .workspace-commandbar select { max-width: 180px; min-width: 0; }
 .workspace-commandbar .icon-button { width: auto; padding: 5px; }
 #layout-split-mode-row { margin: 0; font-size: 12px; }
+#layout-object-select { flex: 1 1 260px; min-width: 0; max-width: 100%; }
+#layout-file-card > [aria-label="布局对象复制粘贴与改名"] { flex-wrap: wrap; }
+#layout-object-clipboard, #layout-write-scope { overflow-wrap: anywhere; font-size: 12px; }
+#layout-object-paste-dialog input, #layout-object-paste-dialog select { min-width: 0; max-width: 100%; }
+#layout-make-private { margin-bottom: 10px; }
 .workspace-feedback { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .workspace-feedback:empty { display: none; }
 #tab-layout { gap: 0; }

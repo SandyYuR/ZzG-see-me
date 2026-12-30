@@ -266,6 +266,7 @@ function loadApp(opts = {}) {
       state,
       symbolPanel: window.F5aSymbolPanel,
       renderThemeEditor, renderThemeList, renderPopupEditor,
+      ${ (opts.expose || []).map(name => { if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Error('Invalid test expose'); return name; }).join(', ') }${opts.expose?.length ? ',' : ''}
       buildTextEditorPreviewHtml,
       renderIconThemeSlots, renderIconThemeList, renderLayoutEditor,
       serializePopupEntries, currentIconThemeEntry, importIconThemeFromZipFile,
@@ -305,6 +306,10 @@ function loadApp(opts = {}) {
       iconThemeCategoryForSlot: (...args) => iconThemeCategoryForSlot(...args),
       iconThemeScaleForSlot: (...args) => iconThemeScaleForSlot(...args),
       iconThemeValueForSlot: (...args) => iconThemeValueForSlot(...args),
+      previewFontNames: (...args) => previewFontNames(...args),
+      previewFontUrl: (...args) => previewFontUrl(...args),
+      previewFontSize: (...args) => previewFontSize(...args),
+      copyThemeCompatibilityState: (...args) => copyThemeCompatibilityState(...args),
       toolbarPreviewButtons: (...args) => toolbarPreviewButtons(...args),
       toolbarPreviewIconFor: (...args) => toolbarPreviewIconFor(...args),
       resolveToolbarPreviewState: (...args) => resolveToolbarPreviewState(...args),

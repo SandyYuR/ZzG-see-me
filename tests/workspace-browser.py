@@ -285,7 +285,7 @@ try:
         page.locator('#layout-add-dialog-save').click()
         expect(page.locator('#layout-submode-select')).to_have_value('__layer__:数字')
         expect(page.locator('#layout-submode-select option:checked')).to_have_text('层：数字')
-        assert layout(page)['rime']['__layer__:数字'][0][0]['main'] == '1'
+        assert layout(page)['rime']['__layer__:数字']['default'][0][0]['main'] == '1'
         page.locator('#layout-settings-card > summary').click()
         page.locator('#layout-height-override').fill('35')
         page.locator('#layout-height-override').press('Tab')
@@ -356,31 +356,47 @@ try:
         page.locator('#layout-split-mode').uncheck()
         print('PASS row height, split continuity/boundary, validation, undo, and redo')
 
-        # Switching themes, importing a theme, and saving a slot repaint immediately.
-        page.locator('#tabbtn-icon-theme').click()
+        # Selecting an icon set for editing and binding it to a theme are separate actions.
         toolbar = page.locator('#layout-preview > .kb-tb-host')
-        before = toolbar.inner_html()
-        page.locator('.icon-theme-card').nth(1).click()
-        page.wait_for_function('(before) => document.querySelector("#layout-preview > .kb-tb-host").innerHTML !== before', arg=before)
+        page.locator('#tabbtn-icon-theme').click()
+        icon_theme = page.locator('.icon-theme-card').nth(1)
+        theme_id = icon_theme.get_attribute('data-icon-theme-id')
+        assert theme_id
+        icon_theme.click()
+        expect(page.locator(f'.icon-theme-card.active[data-icon-theme-id="{theme_id}"]')).to_be_visible()
         upload(page, {'name': 'Toolbar test', 'icons': {'system.toolbar_toggle': 'TEST-A'}}, 'icon-theme-import-json-file')
+        icon_theme = page.locator('.icon-theme-card').filter(has_text='Toolbar test')
+        expect(icon_theme).to_be_visible()
+        theme_id = icon_theme.get_attribute('data-icon-theme-id')
+        assert theme_id
+        page.locator('#tabbtn-theme').click()
+        page.locator('#theme-binding-icons').select_option(value=theme_id)
+        page.locator('#tabbtn-layout').click()
         toggle = page.locator('#layout-preview [data-kb-tb-btn="toolbar_toggle"]')
         expect(toggle).to_contain_text('TEST-A')
+        page.locator('#tabbtn-icon-theme').click()
         page.locator('.icon-slot-edit-btn[data-slot="system.toolbar_toggle"]').click()
         page.locator('#icon-slot-emoji').fill('TEST-B')
         page.locator('#icon-slot-save').click()
+        page.locator('#tabbtn-layout').click()
         expect(toggle).to_contain_text('TEST-B')
         # Async file icons repaint on completion, deduplicate requests, and ignore late old themes.
+        page.locator('#tabbtn-icon-theme').click()
+        bind_icons = page.locator('#icon-theme-bind-current')
         pending = []
         page.route(re.compile(r'/api/v1/icon-theme/preview\?'), lambda route: pending.append(route))
         with page.expect_request(re.compile(r'/api/v1/icon-theme/preview\?')):
             upload(page, {'name': 'Async icons', 'icons': {'system.toolbar_toggle': 'file:button_icons/one.png'}}, 'icon-theme-import-json-file')
+        bind_icons.click()
         wait_for_preview_route(page, pending)
         pending.pop().fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="red"/></svg>')
         expect(toggle.locator('.kb-tb-mask')).to_have_attribute('style', re.compile('mask-image:url.*blob:'))
         with page.expect_request(re.compile(r'/api/v1/icon-theme/preview\?')):
             upload(page, {'name': 'Late icons', 'icons': {'system.toolbar_toggle': 'file:button_icons/late.png'}}, 'icon-theme-import-json-file')
+        bind_icons.click()
         wait_for_preview_route(page, pending)
         page.locator('.icon-theme-card', has_text='Toolbar test').click()
+        bind_icons.click()
         expect(toggle).to_contain_text('TEST-B')
         pending.pop().fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="12"/></svg>')
         page.wait_for_timeout(100)
@@ -389,6 +405,8 @@ try:
         expect(page.locator('.icon-slot-row[data-slot="system.toolbar_toggle"] .icon-slot-custom-preview')).to_contain_text('TEST')
         # A different file in the same theme/slot must not reuse the previous blob.
         page.locator('.icon-theme-card', has_text='Async icons').click()
+        expect(toggle).to_contain_text('TEST-B')
+        bind_icons.click()
         icon_source = json.loads(page.locator('#icon-theme-json').input_value())
         icon_source['icons']['system.toolbar_toggle'] = 'file:button_icons/two.png'
         page.locator('#icon-theme-json-card > summary').click()
@@ -399,6 +417,7 @@ try:
         pending.pop().fulfill(content_type='image/svg+xml', body='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="12" height="12"/></svg>')
         expect(toggle.locator('.kb-tb-mask')).to_have_attribute('style', re.compile('mask-image:url.*blob:'))
         page.locator('.icon-theme-card', has_text='Toolbar test').click()
+        bind_icons.click()
         # Symbol categories and group clicks keep their toolbar sibling intact.
         page.locator('#tabbtn-symbols').click()
         expect(toolbar).to_be_visible()
@@ -422,6 +441,7 @@ try:
         # Keep documentation screenshots free of test-only icon text.
         page.locator('#tabbtn-icon-theme').click()
         page.locator('.icon-theme-card[data-icon-theme-id="builtin-default"]').click()
+        bind_icons.click()
         page.locator('#tabbtn-symbols').click()
         snapshot(page, 'workspace-symbols-toolbar')
         print('PASS theme selection, slot save, async icon refresh/race, and symbol toolbar')

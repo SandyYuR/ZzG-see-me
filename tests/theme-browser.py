@@ -152,9 +152,29 @@ def assert_single_root_references(output, definition_path):
 
 
 def assert_resources(original, output, definitions):
-    assert set(output) == set(original), ('archive entries changed', set(original) - set(output), set(output) - set(original))
+    expected = set(original)
+    if 'manifest.json' in original:
+        # The package keeps the source files and adds the effective resource bindings.
+        manifest = json.loads(original['manifest.json'])
+        icons = manifest['iconTheme']
+        fonts = manifest['fontSet']
+        icon_data = json.loads(original[icons['entry']])
+        font_data = json.loads(original[fonts['entry']])
+        font_bytes = original[fonts['filesDir'] + '/fixture.ttf']
+        icons['entry'] = 'web_resources/icons/theme.json'
+        fonts['entry'] = 'web_resources/fonts/fontset.json'
+        fonts['filesDir'] = 'web_resources/fonts/files'
+        assert json.loads(output['manifest.json']) == manifest
+        exported_icons = json.loads(output[icons['entry']])
+        assert exported_icons['name'] == icon_data['name']
+        assert exported_icons['icons'] == icon_data['icons']
+        assert json.loads(output[fonts['entry']]) == font_data
+        font_path = fonts['filesDir'] + '/fixture.ttf'
+        assert output[font_path] == font_bytes
+        expected.update((icons['entry'], fonts['entry'], font_path))
+    assert set(output) == expected, ('archive entries changed', expected - set(output), set(output) - expected)
     for name, data in original.items():
-        if name not in definitions:
+        if name not in definitions and name != 'manifest.json':
             assert output[name] == data, f'changed resource bytes: {name}'
     for name in definitions:
         data = json.loads(output[name])
@@ -348,6 +368,7 @@ def main():
                 original = wrapped_entries()
                 upload(page, 'single.zip', original)
                 expect(page.locator('#theme-qr-meta')).to_contain_text('已导入 1 个文件')
+                select(page, 'Browser Single')
                 wait_current(page, 'Browser Single')
                 skin_ready(page)
                 print('PASS preserveArt subtitle inside actual art bounds:', subtitle_bounds(page), flush=True)
@@ -391,6 +412,8 @@ def main():
                 collision['art.generated-1.png'] = b'retained attachment'
                 collision['other/art.generated-2.png'] = b'retained matching basename'
                 upload(page, 'collision.zip', collision)
+                expect(page.locator('#theme-qr-meta')).to_contain_text('已导入 1 个文件')
+                select(page, 'Browser Collision')
                 wait_current(page, 'Browser Collision')
                 editor = page.locator('#theme-json')
                 panel = editor.locator('xpath=ancestor::details[1]')
@@ -416,6 +439,7 @@ def main():
                 bundle = bundle_entries()
                 upload(page, 'dual.tgskin', bundle)
                 expect(page.locator('#theme-qr-meta')).to_contain_text('已导入 1 个文件')
+                select(page, 'Browser Light')
                 wait_current(page, 'Browser Light')
                 skin_ready(page)
                 edit_icon_color(page, 'Browser Light', '#FF228855')
@@ -430,7 +454,7 @@ def main():
                 assert_resources(bundle, dual, {'theme/theme.json', 'theme_dark/theme.json'})
                 assert json.loads(dual['theme/theme.json'])['keyIconColor'] == light
                 assert json.loads(dual['theme_dark/theme.json'])['keyIconColor'] == dark
-                print('PASS both palette edits export together; manifest, icon/font configurations, font bytes and attachments stay exact', flush=True)
+                print('PASS both palette edits export together; manifest resolves both resources and original attachments stay exact', flush=True)
 
                 page.reload(wait_until='domcontentloaded')
                 page.locator('#tabbtn-theme').click()
@@ -480,6 +504,8 @@ def main():
                 pressed_only['surfaceImages'] = {'LETTER_PRESSED': 'pressed.9.png'}
                 pressed_only['keySurfaceImages'] = {'text/1/1': {'pressed': 'pressed.9.png', 'preserveArt': True}}
                 upload(page, 'pressed-only.zip', {'theme.json': encoded(pressed_only), 'pressed.9.png': png((237, 179, 111), True)})
+                expect(page.locator('#theme-qr-meta')).to_contain_text('已导入 1 个文件')
+                select(page, 'Browser Pressed Only')
                 wait_current(page, 'Browser Pressed Only')
                 for width in (1440, 390):
                     page.set_viewport_size({'width': width, 'height': 1000 if width == 1440 else 844})

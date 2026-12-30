@@ -1,16 +1,23 @@
 /* 按键图标槽位：目录、自动推断、预览与颜色字面量。
- * 对照 app 的 IconTheme.ALL_SLOTS（136）与 ColorLiteral.kt 的解析规则。 */
+ * 对照 app 的 IconTheme.ALL_SLOTS（162，含26个独立小写槽）与 ColorLiteral.kt 的解析规则。 */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./dom-app-harness.cjs');
 
-test('图标槽位目录覆盖 app 的 136 个槽位', () => {
+test('图标槽位目录覆盖 app 的 162 个槽位及52个独立字母槽', () => {
   const { api } = loadApp();
   const all = api.iconThemeSlotsAll;
-  assert.equal(all.length, 136);
-  assert.equal(new Set(all).size, 136, '槽位不能重复');
-  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 136);
-  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([33, 12, 26, 20, 37, 8]));
+  assert.equal(all.length, 162);
+  assert.equal(new Set(all).size, 162, '槽位不能重复');
+  assert.equal(api.iconThemeSlotSections.reduce((n, s) => n + s.slots.length, 0), 162);
+  assert.equal(JSON.stringify(api.iconThemeSlotSections.map((s) => s.slots.length)), JSON.stringify([33, 12, 26, 26, 20, 37, 8]));
+  const upper = 'abcdefghijklmnopqrstuvwxyz'.split('').map(c => `keys.letter.${c}`);
+  const lower = 'abcdefghijklmnopqrstuvwxyz'.split('').map(c => `keys.letter.lowercase.${c}`);
+  for (const slot of [...upper, ...lower]) {
+    assert.ok(all.includes(slot), `字母目录缺少 ${slot}`);
+    assert.equal(api.isIconThemeSvgOnlySlot(slot), true);
+  }
+  assert.equal(new Set([...upper, ...lower]).size, 52);
   for (const slot of ['keys.letter.q', 'keys.numpad.add', 'text_editor.layout', 'toolbar.split_keyboard',
       'toolbar.text_processing', 'toolbar.js_app.zdic_lookup', 'toolbar.js_app.baidu_baike', 'toolbar.js_app.today', 'system.clipboard_search']) {
     assert.ok(all.includes(slot), `缺少槽位 ${slot}`);
@@ -81,12 +88,19 @@ test('预览按当前图标主题渲染 mask / img / 文本', () => {
   assert.match(html, /layout-key-icon-text/);
 });
 
-test('图标主题面板渲染全部 136 个槽位并支持筛选', () => {
+test('图标主题面板渲染全部 162 个槽位并支持大小写分别筛选', () => {
   const { api, doc } = loadApp();
   api.renderIconThemeSlots();
   const root = doc.getElementById('icon-theme-slots');
-  assert.equal(root.querySelectorAll('.icon-slot-row').length, 136);
-  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /136/);
+  assert.equal(root.querySelectorAll('.icon-slot-row').length, 162);
+  assert.match(doc.getElementById('icon-theme-slot-count-hint').textContent, /162/);
+  api.state.iconThemeSlotFilter = 'keys.letter.lowercase.';
+  api.renderIconThemeSlots();
+  assert.equal(root.querySelectorAll('.icon-slot-row').length, 26);
+  api.state.iconThemeSlotFilter = 'letter.lowercase.q';
+  api.renderIconThemeSlots();
+  assert.equal(root.querySelectorAll('.icon-slot-row').length, 1);
+  assert.equal(root.querySelector('.icon-slot-row').dataset.slot, 'keys.letter.lowercase.q');
   api.state.iconThemeSlotFilter = 'letter.q';
   api.renderIconThemeSlots();
   assert.equal(root.querySelectorAll('.icon-slot-row').length, 1);

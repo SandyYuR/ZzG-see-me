@@ -276,7 +276,19 @@ test('普通与分体共用辅助栏，编辑分体不写入变体辅助栏或�
   r.state.editingSplit = false;
   assert.equal(r.getAuxBarConfig().position, 'right'); assert.equal(r.getAuxBarKeys()[0].label, '。');
   r.setAuxBarConfig('rime', 'wanxiang_t9', null); r.setAuxBarKeys('rime', 'wanxiang_t9', []);
-  assert.equal(schema.__meta__.aux_bar, undefined);
+  assert.equal(schema.__meta__.aux_bar, null, '删空后必须保留显式禁用，不能删除字段重新继承基础辅助栏');
+  assert.ok(Object.hasOwn(schema.__meta__, 'aux_bar'));
+  // 即使之后基础栏可用，普通/分体都不得让已停用的子布局辅助栏复活。
+  r.state.layout.rime.__meta__ = { aux_bar: { position: 'left', size_percent: 18, keys: [{ type: 'MacroKey', label: '父栏' }] } };
+  for (const split of [false, true]) {
+    r.state.editingSplit = split;
+    assert.equal(r.getAuxBarConfig(), null);
+    assert.equal(r.getAuxBarKeys().length, 0);
+  }
+  assert.equal(r.getAuxBarConfig('rime', 'default').position, 'left');
+  assert.equal(r.getAuxBarKeys('rime', 'default')[0].label, '父栏');
+  assert.equal(schema['__variant__:split'].__meta__.aux_bar, undefined);
+  assert.equal(schema['__variant__:split'].__meta__.keyboard_height_percent, 45);
   assert.equal(r.state.layout.rime.other.__meta__.aux_bar.position, 'top');
 });
 

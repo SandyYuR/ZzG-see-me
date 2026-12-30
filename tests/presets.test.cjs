@@ -24,19 +24,20 @@ test('预置生成物与 app 内置资源逐字段一致(gen-presets --verify)',
   });
   const summary = JSON.parse(out);
   assert.deepEqual(summary.diffs, [], '生成物与源存在差异');
-  assert.equal(summary.themes, 6);
+  assert.equal(summary.themes, 15);
   assert.equal(summary.iconThemes, 12);
-  assert.deepEqual(summary.iconKeys, [71, 114, 114, 114, 114, 129, 114, 114, 114, 114, 46, 39]);
+  assert.deepEqual(summary.iconKeys, [71, 114, 114, 114, 114, 103, 114, 114, 114, 114, 46, 39]);
   assert.equal(summary.themeTokens, 21);
 });
 
-test('运行时主题目录 = 9 个本地预设 + 6 个 app 内置', () => {
+test('运行时主题目录 = 9 个本地预设 + 15 个 app 内置及完整包变体', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog;
-  assert.equal(catalog.length, 15, `主题目录应为 15 项,实际 ${catalog.length}`);
+  assert.equal(catalog.length, 24, `主题目录应为 24 项,实际 ${catalog.length}`);
   const appItems = catalog.filter((t) => t.id.startsWith('app-'));
   assert.deepEqual(Array.from(appItems, t => t.name), [
-    'GitHub Dark Dim', 'Industrial Orange Light', 'isGboard', 'Sage Journey', '森林集·write', '长日将烬'
+    'GitHub Dark Dim', 'Industrial Orange Light', 'isGboard', 'Sage Journey', '森林集·write', '长日将烬',
+    'Braun Minimal Light', 'Braun Minimal Dark', '焦糖·浅色', '焦糖·深色', '普蓝', '普蓝·深色', '水彩', 'WeChat Light', 'WeChat Dark'
   ]);
   appItems.forEach((t) => assert.equal(t.builtin, true, `${t.name} 应为内置(不可编辑)`));
   // 本地预设未被替换,仍全部在册
@@ -75,7 +76,7 @@ test('app 内置主题的 21 个 token 色值与源 JSON 全等', () => {
   const { api } = loadApp();
   const catalog = api.state.themeCatalog.filter((t) => t.id.startsWith('app-'));
   const source = read('data/theme-presets.json');
-  assert.equal(source.length, 6);
+  assert.equal(source.length, 15);
   source.forEach((src) => {
     const got = catalog.find((t) => t.name === src.name);
     assert.ok(got, `运行时缺少主题 ${src.name}`);
